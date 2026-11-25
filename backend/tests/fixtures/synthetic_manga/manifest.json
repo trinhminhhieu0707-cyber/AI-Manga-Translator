@@ -1,0 +1,696 @@
+{
+  "font": "Noto Sans JP (SIL OFL 1.1)",
+  "font_license_path": "assets/fonts/OFL.txt",
+  "pages": [
+    {
+      "image_path": "manga_page_01.png",
+      "width": 1200,
+      "height": 1700,
+      "reading_direction": "rtl",
+      "bubbles": [
+        {
+          "reading_order": 1,
+          "bubble_bbox": [
+            850,
+            70,
+            1110,
+            470
+          ],
+          "text_boxes": [
+            [
+              1001,
+              196,
+              1039,
+              336
+            ],
+            [
+              961,
+              213,
+              999,
+              318
+            ],
+            [
+              921,
+              178,
+              959,
+              349
+            ]
+          ],
+          "expected_text": "おはよう今日も頑張ろう！",
+          "lines": [
+            "おはよう",
+            "今日も",
+            "頑張ろう！"
+          ]
+        },
+        {
+          "reading_order": 2,
+          "bubble_bbox": [
+            90,
+            90,
+            360,
+            480
+          ],
+          "text_boxes": [
+            [
+              246,
+              228,
+              284,
+              329
+            ],
+            [
+              206,
+              228,
+              244,
+              332
+            ],
+            [
+              166,
+              211,
+              204,
+              350
+            ]
+          ],
+          "expected_text": "ああ！準備はできてる",
+          "lines": [
+            "ああ！",
+            "準備は",
+            "できてる"
+          ]
+        },
+        {
+          "reading_order": 3,
+          "bubble_bbox": [
+            650,
+            620,
+            900,
+            1020
+          ],
+          "text_boxes": [
+            [
+              776,
+              728,
+              814,
+              902
+            ],
+            [
+              736,
+              711,
+              774,
+              917
+            ]
+          ],
+          "expected_text": "次の試合は負けられない",
+          "lines": [
+            "次の試合は",
+            "負けられない"
+          ]
+        },
+        {
+          "reading_order": 4,
+          "bubble_bbox": [
+            80,
+            640,
+            320,
+            1030
+          ],
+          "text_boxes": [
+            [
+              201,
+              743,
+              239,
+              918
+            ],
+            [
+              161,
+              726,
+              199,
+              935
+            ]
+          ],
+          "expected_text": "もちろんだ全力で行くぞ",
+          "lines": [
+            "もちろんだ",
+            "全力で行くぞ"
+          ]
+        },
+        {
+          "reading_order": 5,
+          "bubble_bbox": [
+            830,
+            1190,
+            1100,
+            1590
+          ],
+          "text_boxes": [
+            [
+              966,
+              1333,
+              1004,
+              1438
+            ],
+            [
+              926,
+              1316,
+              964,
+              1452
+            ]
+          ],
+          "expected_text": "みんな集合だ！",
+          "lines": [
+            "みんな",
+            "集合だ！"
+          ]
+        },
+        {
+          "reading_order": 6,
+          "bubble_bbox": [
+            90,
+            1210,
+            380,
+            1590
+          ],
+          "text_boxes": [
+            [
+              236,
+              1343,
+              274,
+              1444
+            ],
+            [
+              196,
+              1308,
+              234,
+              1483
+            ]
+          ],
+          "expected_text": "はい！今行きます",
+          "lines": [
+            "はい！",
+            "今行きます"
+          ]
+        }
+      ]
+    },
+    {
+      "image_path": "webtoon_10500px.png",
+      "width": 800,
+      "height": 10500,
+      "reading_direction": "rtl",
+      "bubbles": [
+        {
+          "reading_order": 1,
+          "bubble_bbox": [
+            440,
+            180,
+            720,
+            560
+          ],
+          "text_boxes": [
+            [
+              581,
+              313,
+              619,
+              417
+            ],
+            [
+              541,
+              296,
+              579,
+              432
+            ]
+          ],
+          "expected_text": "ここはどこだ？",
+          "lines": [
+            "ここは",
+            "どこだ？"
+          ]
+        },
+        {
+          "reading_order": 2,
+          "bubble_bbox": [
+            110,
+            1090,
+            410,
+            1470
+          ],
+          "text_boxes": [
+            [
+              281,
+              1206,
+              319,
+              1347
+            ],
+            [
+              240,
+              1206,
+              279,
+              1346
+            ],
+            [
+              201,
+              1188,
+              239,
+              1363
+            ]
+          ],
+          "expected_text": "境界線を越えても読めるかな",
+          "lines": [
+            "境界線を",
+            "越えても",
+            "読めるかな"
+          ]
+        },
+        {
+          "reading_order": 3,
+          "bubble_bbox": [
+            430,
+            2060,
+            710,
+            2430
+          ],
+          "text_boxes": [
+            [
+              571,
+              2136,
+              609,
+              2339
+            ],
+            [
+              531,
+              2171,
+              569,
+              2307
+            ]
+          ],
+          "expected_text": "次のエリアへ進もう！",
+          "lines": [
+            "次のエリアへ",
+            "進もう！"
+          ]
+        },
+        {
+          "reading_order": 4,
+          "bubble_bbox": [
+            120,
+            4100,
+            410,
+            4490
+          ],
+          "text_boxes": [
+            [
+              266,
+              4203,
+              304,
+              4377
+            ],
+            [
+              226,
+              4168,
+              264,
+              4410
+            ]
+          ],
+          "expected_text": "長い縦読みウェブトゥーン",
+          "lines": [
+            "長い縦読み",
+            "ウェブトゥーン"
+          ]
+        },
+        {
+          "reading_order": 5,
+          "bubble_bbox": [
+            420,
+            6800,
+            710,
+            7190
+          ],
+          "text_boxes": [
+            [
+              566,
+              6886,
+              604,
+              7095
+            ],
+            [
+              526,
+              6903,
+              564,
+              7077
+            ]
+          ],
+          "expected_text": "メモリ不足にならないぞ",
+          "lines": [
+            "メモリ不足に",
+            "ならないぞ"
+          ]
+        },
+        {
+          "reading_order": 6,
+          "bubble_bbox": [
+            140,
+            9550,
+            440,
+            9940
+          ],
+          "text_boxes": [
+            [
+              291,
+              9653,
+              329,
+              9825
+            ],
+            [
+              251,
+              9653,
+              289,
+              9824
+            ]
+          ],
+          "expected_text": "最後のコマ到着した！",
+          "lines": [
+            "最後のコマ",
+            "到着した！"
+          ]
+        }
+      ]
+    }
+  ],
+  "crops": [
+    {
+      "id": "c01",
+      "image_path": "crops/c01.png",
+      "expected_text": "こんにちは元気ですか",
+      "lines": [
+        "こんにちは",
+        "元気ですか"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c02",
+      "image_path": "crops/c02.png",
+      "expected_text": "待て！逃がさないぞ",
+      "lines": [
+        "待て！",
+        "逃がさないぞ"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c03",
+      "image_path": "crops/c03.png",
+      "expected_text": "本当に大丈夫なのか？",
+      "lines": [
+        "本当に",
+        "大丈夫なのか？"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c04",
+      "image_path": "crops/c04.png",
+      "expected_text": "約束したはずだろう",
+      "lines": [
+        "約束した",
+        "はずだろう"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c05",
+      "image_path": "crops/c05.png",
+      "expected_text": "まさかそんなことが",
+      "lines": [
+        "まさか",
+        "そんなことが"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c06",
+      "image_path": "crops/c06.png",
+      "expected_text": "ありがとう助かったよ",
+      "lines": [
+        "ありがとう",
+        "助かったよ"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c07",
+      "image_path": "crops/c07.png",
+      "expected_text": "気をつけろ奴が来る！",
+      "lines": [
+        "気をつけろ",
+        "奴が来る！"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c08",
+      "image_path": "crops/c08.png",
+      "expected_text": "どうしてここにいるの？",
+      "lines": [
+        "どうして",
+        "ここにいるの？"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c09",
+      "image_path": "crops/c09.png",
+      "expected_text": "時間がない急ごう！",
+      "lines": [
+        "時間がない",
+        "急ごう！"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c10",
+      "image_path": "crops/c10.png",
+      "expected_text": "信じられないすごい力だ",
+      "lines": [
+        "信じられない",
+        "すごい力だ"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c11",
+      "image_path": "crops/c11.png",
+      "expected_text": "お前の勝ちだ",
+      "lines": [
+        "お前の勝ちだ"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c12",
+      "image_path": "crops/c12.png",
+      "expected_text": "まだ終わっていないぞ！",
+      "lines": [
+        "まだ終わって",
+        "いないぞ！"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c13",
+      "image_path": "crops/c13.png",
+      "expected_text": "秘密の場所は山の向こうだ",
+      "lines": [
+        "秘密の場所は",
+        "山の向こうだ"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c14",
+      "image_path": "crops/c14.png",
+      "expected_text": "おはようございます先輩",
+      "lines": [
+        "おはようございます",
+        "先輩"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c15",
+      "image_path": "crops/c15.png",
+      "expected_text": "すみません遅れました",
+      "lines": [
+        "すみません",
+        "遅れました"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c16",
+      "image_path": "crops/c16.png",
+      "expected_text": "絶対に諦めない！",
+      "lines": [
+        "絶対に",
+        "諦めない！"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c17",
+      "image_path": "crops/c17.png",
+      "expected_text": "次の駅で降りましょう",
+      "lines": [
+        "次の駅で",
+        "降りましょう"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c18",
+      "image_path": "crops/c18.png",
+      "expected_text": "静かにしろ聞こえるぞ",
+      "lines": [
+        "静かにしろ",
+        "聞こえるぞ"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c19",
+      "image_path": "crops/c19.png",
+      "expected_text": "これは夢か現実なのか",
+      "lines": [
+        "これは夢か",
+        "現実なのか"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c20",
+      "image_path": "crops/c20.png",
+      "expected_text": "準備はいいか行くぞ！",
+      "lines": [
+        "準備はいいか",
+        "行くぞ！"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c21",
+      "image_path": "crops/c21.png",
+      "expected_text": "今日はとても寒いですね",
+      "lines": [
+        "今日はとても",
+        "寒いですね"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c22",
+      "image_path": "crops/c22.png",
+      "expected_text": "なぜ笑うんだ",
+      "lines": [
+        "なぜ笑うんだ"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c23",
+      "image_path": "crops/c23.png",
+      "expected_text": "必ず戻って来るから",
+      "lines": [
+        "必ず戻って",
+        "来るから"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c24",
+      "image_path": "crops/c24.png",
+      "expected_text": "名前を教えてくれませんか",
+      "lines": [
+        "名前を教えて",
+        "くれませんか"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c25",
+      "image_path": "crops/c25.png",
+      "expected_text": "もう少しだけ待ってくれ",
+      "lines": [
+        "もう少しだけ",
+        "待ってくれ"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c26",
+      "image_path": "crops/c26.png",
+      "expected_text": "力を合わせて戦おう！",
+      "lines": [
+        "力を合わせて",
+        "戦おう！"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c27",
+      "image_path": "crops/c27.png",
+      "expected_text": "それは違うと思うよ",
+      "lines": [
+        "それは違う",
+        "と思うよ"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c28",
+      "image_path": "crops/c28.png",
+      "expected_text": "ついに見つけた伝説の剣だ",
+      "lines": [
+        "ついに見つけた",
+        "伝説の剣だ"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c29",
+      "image_path": "crops/c29.png",
+      "expected_text": "明日の朝出発します",
+      "lines": [
+        "明日の朝",
+        "出発します"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c30",
+      "image_path": "crops/c30.png",
+      "expected_text": "お任せください",
+      "lines": [
+        "お任せください"
+      ],
+      "orientation": "vertical"
+    },
+    {
+      "id": "c31",
+      "image_path": "crops/c31.png",
+      "expected_text": "ここから先へは行かせない",
+      "lines": [
+        "ここから先へは行かせない"
+      ],
+      "orientation": "horizontal"
+    },
+    {
+      "id": "c32",
+      "image_path": "crops/c32.png",
+      "expected_text": "第１話　始まりの朝",
+      "lines": [
+        "第１話　始まりの朝"
+      ],
+      "orientation": "horizontal"
+    }
+  ]
+}
