@@ -70,7 +70,7 @@ class ProviderRegistry:
         det_dir = settings.MODELS_ROOT / "detection" / "ogkalu-comic-text-and-bubble-detector"
         det_provider = OgkaluRTDetrOnnxProvider(
             model_dir=det_dir,
-            model_filename=settings.DETECTION_MODEL_FILENAME,
+            model_filename=settings.resolve_detection_model_filename(),
             conf_threshold=settings.DETECTION_CONFIDENCE_THRESHOLD,
             input_size=settings.DETECTION_INPUT_SIZE,
             intra_op_num_threads=settings.ORT_INTRA_OP_THREADS,

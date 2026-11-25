@@ -84,6 +84,8 @@ coverage/
 # Logs & Temp
 *.log
 logs/
+/debug_output/
+**/debug_output/
 
 # IDE & OS
 .idea/

@@ -48,11 +48,24 @@ class Settings(BaseSettings):
     # M2a AI Pipeline & Providers (CPU-first ONNX)
     DEFAULT_SOURCE_LANGUAGE: str = "ja"               # M2 default ('auto' is experimental)
     DETECTION_PROVIDER: str = "ogkalu_rtdetr_onnx"
-    DETECTION_MODEL_FILENAME: str = "detector.onnx"   # detector.onnx | detector_int8.onnx | detector-v4-s_int8.onnx
+    DETECTION_MODEL_VARIANT: str = "fp32"             # fp32 | int8 | v4-s_int8
+    DETECTION_MODEL_FILENAME: str = "detector.onnx"   # Explicit override if set differently
     DETECTION_CONFIDENCE_THRESHOLD: float = 0.35
     DETECTION_INPUT_SIZE: int = 640
     OCR_PROVIDER_JA: str = "manga_ocr_onnx"
-    LOW_CONFIDENCE_THRESHOLD: float = 0.88            # Calibrated on M2a OCR error eval (clean mean=0.991; misreads <=0.88)
+    LOW_CONFIDENCE_THRESHOLD: float = 0.88            # Provisional; calibrated on synthetic M2a eval
+
+    def resolve_detection_model_filename(self) -> str:
+        variant_map = {
+            "fp32": "detector.onnx",
+            "int8": "detector_int8.onnx",
+            "v4-s_int8": "detector-v4-s_int8.onnx",
+            "v4_int8": "detector-v4-s_int8.onnx",
+        }
+        if self.DETECTION_MODEL_FILENAME and self.DETECTION_MODEL_FILENAME != "detector.onnx":
+            return self.DETECTION_MODEL_FILENAME
+        key = (self.DETECTION_MODEL_VARIANT or "fp32").strip().lower()
+        return variant_map.get(key, "detector.onnx")
     ORT_INTRA_OP_THREADS: int = 4
     ORT_INTER_OP_THREADS: int = 1
     UNLOAD_DETECTOR_BEFORE_OCR: bool = False          # Optional RAM-saving mode for low-RAM machines

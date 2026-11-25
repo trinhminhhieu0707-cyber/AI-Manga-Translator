@@ -42,7 +42,9 @@
   - Crop suy giảm mạnh/nhận diện sai (`low_contrast_tiny`, `rotated_sfx`, `clipped_partial`, `halftone_non_text`): confidence `0.4485` – `0.8371`.
   - **Chốt `LOW_CONFIDENCE_THRESHOLD = 0.88`** (thay cho mức 0.75 ban đầu) để bắt được phần lớn lỗi OCR thực tế và toàn bộ vùng suy giảm/SFX sai.
 
-## 5. Khuyến nghị cấu hình từ kết quả đo
+## 5. Khuyến nghị & Lưu ý giới hạn của bộ đo
+- **Lưu ý quan trọng về bộ mẫu**: Bộ ảnh benchmark hiện tại hoàn toàn là **ảnh tổng hợp sinh bằng Pillow** (`backend/tests/fixtures/synthetic_manga/`) nên các chỉ số Recall/Precision ở trên **chỉ mang tính tham khảo kỹ thuật**, chưa phản ánh đầy đủ độ phức tạp của trang truyện scan thật (nhiễu giấy, SFX vẽ tay, nét mảnh, bóng thoại chồng nhau).
+- **Ngưỡng `LOW_CONFIDENCE_THRESHOLD = 0.88` là tạm thời**: Ngưỡng này mới được hiệu chỉnh trên tập crop tổng hợp + crop làm mờ/xoay nhân tạo và sẽ được rà soát lại sau khi chạy kiểm thử thực tế trên truyện thật bằng `scripts/debug_detect.py`.
 - Giữ kích thước đầu vào detector ở **`640×640`** (tăng lên `800×800` hoặc giảm xuống `480×480` đều làm giảm Recall xuống `50.0%` vì model được train ở `640`).
-- Mặc định dùng `detector.onnx` (`0.86s`/trang, tổng RAM đỉnh cả Detection + OCR ~`0.92 GB`); có thể chuyển nhanh sang `detector-v4-s_int8.onnx` (`0.37s`/trang, `252.4 MB` RSS cho detector) qua `DETECTION_MODEL_FILENAME=detector-v4-s_int8.onnx` trong `.env` nếu muốn tối ưu tốc độ hơn nữa (lưu ý test lại trên ảnh truyện scan thật ở M2b).
+- Mặc định giữ **`DETECTION_MODEL_VARIANT=fp32` (`detector.onnx`)** (`0.86s`/trang, tổng RAM đỉnh cả Detection + OCR ~`0.92 GB`); có thể chuyển nhanh sang `int8` hoặc `v4-s_int8` (`0.37s`/trang, `252.4 MB` RSS cho detector) qua biến `.env` `DETECTION_MODEL_VARIANT` để đối chiếu trên truyện thật.
 
