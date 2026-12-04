@@ -8,6 +8,9 @@ from app.models.worker import WorkerHeartbeat
 from app.models.bubble import Bubble
 from app.models.ocr_result import OCRResult
 from app.models.processing_run import ProcessingRun
+from app.models.translation import Translation
+from app.models.glossary import GlossaryEntry, TranslationMemory
+from app.models.provider_config import ProviderConfig
 
 __all__ = [
     "Base",
@@ -22,5 +25,9 @@ __all__ = [
     "Bubble",
     "OCRResult",
     "ProcessingRun",
+    "Translation",
+    "GlossaryEntry",
+    "TranslationMemory",
+    "ProviderConfig",
 ]
 

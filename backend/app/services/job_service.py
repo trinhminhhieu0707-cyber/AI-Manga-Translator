@@ -1,15 +1,17 @@
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.core.exceptions import NotFoundError, ConflictError, FileValidationError
 from app.models.base import utc_now
+from app.models.bubble import Bubble
 from app.models.chapter import Chapter
 from app.models.job import ProcessingJob
 from app.models.page import Page
 from app.providers.base import ProviderError
 from app.providers.registry import get_provider_registry
+from app.schemas.inpaint import InpaintJobRequest
 from app.schemas.job import DetectJobRequest, JobResponse, RetryPageRequest
 
 
@@ -25,7 +27,7 @@ def _compute_sub_jobs_summary(db: Session, parent_job_id: str) -> Dict[str, int]
 def _to_job_response(job: ProcessingJob, db: Optional[Session] = None) -> JobResponse:
     is_sim = job.job_type == "demo"
     sub_summary = None
-    if db is not None and job.job_type == "detect_chapter":
+    if db is not None and job.job_type in ("detect_chapter", "inpaint_chapter", "translate_chapter"):
         sub_summary = _compute_sub_jobs_summary(db, job.id)
 
     return JobResponse(
@@ -113,6 +115,10 @@ def create_page_detect_job(
     effective_lang = (req.source_language or page.chapter.project.source_language or settings.DEFAULT_SOURCE_LANGUAGE).lower()
     _validate_providers_ready(effective_lang, req.detection_provider, req.ocr_provider)
 
+    effective_mode = getattr(req, "mode", None) or ("keep_manual" if req.preserve_manual else "reset_all")
+    effective_preserve_manual = False if effective_mode == "reset_all" else True
+    effective_force = True if effective_mode == "reset_all" else req.force
+
     job = ProcessingJob(
         chapter_id=page.chapter_id,
         page_id=page.id,
@@ -122,11 +128,12 @@ def create_page_detect_job(
         progress=0,
         retry_count=retry_count,
         params={
-            "force": req.force,
+            "force": effective_force,
             "source_language": effective_lang,
             "detection_provider": req.detection_provider,
             "ocr_provider": req.ocr_provider,
-            "preserve_manual": req.preserve_manual,
+            "mode": effective_mode,
+            "preserve_manual": effective_preserve_manual,
         },
     )
     db.add(job)
@@ -184,12 +191,17 @@ def create_chapter_detect_job(
     effective_lang = (req.source_language or chapter.project.source_language or settings.DEFAULT_SOURCE_LANGUAGE).lower()
     _validate_providers_ready(effective_lang, req.detection_provider, req.ocr_provider)
 
+    effective_mode = getattr(req, "mode", None) or ("keep_manual" if req.preserve_manual else "reset_all")
+    effective_preserve_manual = False if effective_mode == "reset_all" else True
+    effective_force = True if effective_mode == "reset_all" else req.force
+
     params = {
-        "force": req.force,
+        "force": effective_force,
         "source_language": effective_lang,
         "detection_provider": req.detection_provider,
         "ocr_provider": req.ocr_provider,
-        "preserve_manual": req.preserve_manual,
+        "mode": effective_mode,
+        "preserve_manual": effective_preserve_manual,
     }
 
     parent_job = ProcessingJob(
@@ -237,7 +249,7 @@ def cancel_job(db: Session, job_id: str) -> ProcessingJob:
     job.current_stage = "DEMO_SIMULATED_CANCELLED" if job.job_type == "demo" else "CANCELLED"
     job.updated_at = utc_now()
 
-    if job.job_type == "detect_chapter":
+    if job.job_type in ("detect_chapter", "inpaint_chapter", "translate_chapter"):
         db.execute(
             update(ProcessingJob)
             .where(
@@ -250,4 +262,316 @@ def cancel_job(db: Session, job_id: str) -> ProcessingJob:
     db.commit()
     db.refresh(job)
     return job
+
+
+def _validate_inpaint_provider_ready(
+    method: str = "auto",
+    inpaint_provider_name: Optional[str] = None,
+) -> str:
+    settings = get_settings()
+    registry = get_provider_registry(settings)
+    target = inpaint_provider_name or ("lama_onnx" if method == "lama" else settings.INPAINT_PROVIDER)
+    try:
+        provider = registry.get_inpainting(target)
+    except ProviderError as exc:
+        raise ConflictError(str(exc)) from exc
+    if provider.status != "IMPLEMENTED":
+        raise ConflictError(f"Inpainting provider '{provider.name}' is {provider.status}.")
+    health = provider.healthcheck()
+    if not health.healthy:
+        raise ConflictError(health.message)
+    return provider.name
+
+
+def create_page_inpaint_job(
+    db: Session,
+    page_id: str,
+    req: Optional[InpaintJobRequest] = None,
+) -> ProcessingJob:
+    req = req or InpaintJobRequest()
+    page = db.get(Page, page_id)
+    if not page:
+        raise NotFoundError("Page", page_id)
+
+    if req.bubble_ids:
+        target_bubs = list(
+            db.scalars(
+                select(Bubble).where(Bubble.page_id == page_id, Bubble.id.in_(req.bubble_ids))
+            ).all()
+        )
+        if len(target_bubs) != len(set(req.bubble_ids)) or any(b.is_ignored for b in target_bubs):
+            raise FileValidationError(
+                f"Page '{page_id}' contains invalid or ignored bubble_ids for inpainting."
+            )
+    else:
+        eligible_stmt = select(Bubble.id).where(
+            Bubble.page_id == page_id,
+            Bubble.is_ignored == False,  # noqa: E712
+        )
+        if req.include_types:
+            eligible_stmt = eligible_stmt.where(Bubble.bubble_type.in_(list(req.include_types)))
+        if db.scalar(eligible_stmt.limit(1)) is None:
+            raise FileValidationError(
+                f"Page '{page_id}' has no eligible bubbles to inpaint."
+            )
+
+    provider_name = _validate_inpaint_provider_ready(req.method, req.provider)
+    settings = get_settings()
+    eff_dilate = settings.INPAINT_DEFAULT_DILATE_PX if req.dilate_px is None else req.dilate_px
+
+    job = ProcessingJob(
+        chapter_id=page.chapter_id,
+        page_id=page.id,
+        job_type="inpaint_page",
+        status="pending",
+        current_stage="QUEUED",
+        progress=0,
+        params={
+            "bubble_ids": req.bubble_ids,
+            "include_types": list(req.include_types),
+            "dilate_px": eff_dilate,
+            "method": req.method,
+            "inpaint_provider": provider_name,
+            "force": req.force,
+            "allow_high_risk": req.allow_high_risk,
+        },
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def create_chapter_inpaint_job(
+    db: Session,
+    chapter_id: str,
+    req: Optional[InpaintJobRequest] = None,
+) -> ProcessingJob:
+    req = req or InpaintJobRequest()
+    chapter = db.get(Chapter, chapter_id)
+    if not chapter:
+        raise NotFoundError("Chapter", chapter_id)
+
+    pages = list(
+        db.scalars(
+            select(Page).where(Page.chapter_id == chapter_id).order_by(Page.page_number.asc())
+        ).all()
+    )
+    if not pages:
+        raise FileValidationError(f"Chapter '{chapter_id}' has no uploaded pages to inpaint.")
+
+    provider_name = _validate_inpaint_provider_ready(req.method, req.provider)
+    settings = get_settings()
+    eff_dilate = settings.INPAINT_DEFAULT_DILATE_PX if req.dilate_px is None else req.dilate_px
+
+    params = {
+        "include_types": list(req.include_types),
+        "dilate_px": eff_dilate,
+        "method": req.method,
+        "inpaint_provider": provider_name,
+        "force": req.force,
+        "allow_high_risk": req.allow_high_risk,
+    }
+
+    parent_job = ProcessingJob(
+        chapter_id=chapter_id,
+        job_type="inpaint_chapter",
+        status="pending",
+        current_stage="QUEUED",
+        progress=0,
+        params=params,
+    )
+    db.add(parent_job)
+    db.flush()
+
+    for page in pages:
+        child = ProcessingJob(
+            chapter_id=chapter_id,
+            page_id=page.id,
+            parent_job_id=parent_job.id,
+            job_type="inpaint_page_child",
+            status="pending",
+            current_stage="QUEUED",
+            progress=0,
+            params=params,
+        )
+        db.add(child)
+
+    db.commit()
+    db.refresh(parent_job)
+    return parent_job
+
+
+def _validate_detection_provider_ready(
+    detection_provider_name: Optional[str] = None,
+) -> str:
+    settings = get_settings()
+    registry = get_provider_registry(settings)
+    try:
+        det = registry.get_detection(detection_provider_name)
+    except ProviderError as exc:
+        raise ConflictError(str(exc)) from exc
+    if det.status != "IMPLEMENTED":
+        raise ConflictError(f"Detection provider '{det.name}' is {det.status}.")
+    health = det.healthcheck()
+    if not health.healthy:
+        raise ConflictError(health.message)
+    return det.name
+
+
+def create_attach_bubble_job(db: Session, bubble_id: str) -> ProcessingJob:
+    bubble = db.get(Bubble, bubble_id)
+    if not bubble:
+        raise NotFoundError("Bubble", bubble_id)
+    page = db.get(Page, bubble.page_id)
+    if not page:
+        raise NotFoundError("Page", bubble.page_id)
+    det_name = _validate_detection_provider_ready()
+
+    job = ProcessingJob(
+        chapter_id=page.chapter_id,
+        page_id=page.id,
+        job_type="attach_bubbles",
+        status="pending",
+        current_stage="QUEUED",
+        progress=0,
+        params={"bubble_id": bubble.id, "detection_provider": det_name},
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def create_page_attach_bubbles_job(db: Session, page_id: str) -> ProcessingJob:
+    page = db.get(Page, page_id)
+    if not page:
+        raise NotFoundError("Page", page_id)
+    det_name = _validate_detection_provider_ready()
+
+    job = ProcessingJob(
+        chapter_id=page.chapter_id,
+        page_id=page.id,
+        job_type="attach_bubbles",
+        status="pending",
+        current_stage="QUEUED",
+        progress=0,
+        params={"bubble_ids": None, "detection_provider": det_name},
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def _validate_translation_provider_ready(
+    provider_name: Optional[str] = None,
+) -> str:
+    settings = get_settings()
+    registry = get_provider_registry(settings)
+    target = (provider_name or settings.TRANSLATION_PROVIDER).strip().lower()
+    prov = registry.get_translation(target)
+    if prov.status != "IMPLEMENTED":
+        raise ConflictError(f"Nhà cung cấp dịch '{target}' chưa được hỗ trợ.")
+    health = prov.healthcheck()
+    if not health.healthy:
+        raise ConflictError(health.message)
+    return target
+
+
+def create_page_translate_job(
+    db: Session,
+    page_id: str,
+    *,
+    bubble_ids: Optional[List[str]] = None,
+    force: bool = False,
+    overwrite_manual: bool = False,
+    provider: Optional[str] = None,
+    model_name: Optional[str] = None,
+    chapter_notes: Optional[str] = None,
+) -> ProcessingJob:
+    page = db.get(Page, page_id)
+    if not page:
+        raise NotFoundError("Page", page_id)
+
+    prov_name = _validate_translation_provider_ready(provider)
+    job = ProcessingJob(
+        chapter_id=page.chapter_id,
+        page_id=page.id,
+        job_type="translate_page",
+        status="pending",
+        current_stage="QUEUED",
+        progress=0,
+        params={
+            "bubble_ids": bubble_ids,
+            "force": force,
+            "overwrite_manual": overwrite_manual,
+            "provider": prov_name,
+            "model_name": model_name,
+            "chapter_notes": chapter_notes,
+        },
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def create_chapter_translate_job(
+    db: Session,
+    chapter_id: str,
+    *,
+    force: bool = False,
+    overwrite_manual: bool = False,
+    provider: Optional[str] = None,
+    model_name: Optional[str] = None,
+    chapter_notes: Optional[str] = None,
+) -> ProcessingJob:
+    chapter = db.get(Chapter, chapter_id)
+    if not chapter:
+        raise NotFoundError("Chapter", chapter_id)
+
+    pages = list(
+        db.scalars(
+            select(Page).where(Page.chapter_id == chapter_id).order_by(Page.page_number.asc())
+        ).all()
+    )
+    if not pages:
+        raise FileValidationError(f"Chapter '{chapter_id}' has no uploaded pages to translate.")
+
+    prov_name = _validate_translation_provider_ready(provider)
+    params = {
+        "force": force,
+        "overwrite_manual": overwrite_manual,
+        "provider": prov_name,
+        "model_name": model_name,
+        "chapter_notes": chapter_notes,
+    }
+    parent_job = ProcessingJob(
+        chapter_id=chapter_id,
+        job_type="translate_chapter",
+        status="pending",
+        current_stage="QUEUED",
+        progress=0,
+        params=params,
+    )
+    db.add(parent_job)
+    db.flush()
+
+    for page in pages:
+        db.add(
+            ProcessingJob(
+                chapter_id=chapter_id,
+                page_id=page.id,
+                parent_job_id=parent_job.id,
+                job_type="translate_page_child",
+                status="pending",
+                current_stage="QUEUED",
+                progress=0,
+                params=params,
+            )
+        )
+    db.commit()
+    db.refresh(parent_job)
+    return parent_job
 

@@ -16,6 +16,7 @@ class Chapter(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     chapter_number: Mapped[int] = mapped_column(Integer, nullable=False)
     summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    translation_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 

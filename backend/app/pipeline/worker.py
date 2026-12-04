@@ -29,7 +29,11 @@ from app.core.logging import get_logger, setup_logging
 from app.models.base import utc_now
 from app.models.job import ProcessingJob
 from app.models.page import Page
-from app.pipeline.orchestrator import JobCancelledException, run_page_detect_pipeline
+from app.pipeline.orchestrator import (
+    JobCancelledException,
+    run_page_detect_pipeline,
+    run_page_inpaint_pipeline,
+)
 from app.services.reaper_service import update_worker_heartbeat
 
 logger = get_logger("pipeline.worker")
@@ -42,7 +46,16 @@ DEMO_STAGES = [
     ("DEMO_STAGE_4_TYPESETTING", 100, "Simulating typography and export"),
 ]
 
-SUPPORTED_TOP_LEVEL_JOB_TYPES = ("demo", "detect_page", "detect_chapter")
+SUPPORTED_TOP_LEVEL_JOB_TYPES = (
+    "demo",
+    "detect_page",
+    "detect_chapter",
+    "inpaint_page",
+    "inpaint_chapter",
+    "translate_page",
+    "translate_chapter",
+    "attach_bubbles",
+)
 
 
 class JobHeartbeatThread(threading.Thread):
@@ -319,9 +332,15 @@ def process_single_detect_page_job(job_id: str) -> bool:
         hb_thread.join(timeout=1.0)
 
 
-def process_chapter_detect_job(parent_job_id: str) -> bool:
+def _process_chapter_child_jobs(
+    parent_job_id: str,
+    child_runner,
+    *,
+    finished_stage: str,
+    partial_stage: str,
+) -> bool:
     """
-    Execute child page detect jobs sequentially for a chapter.
+    Execute child page jobs sequentially for a chapter.
     Guarantees one failing page NEVER aborts remaining pages in the chapter.
     """
     with SessionLocal() as db:
@@ -405,7 +424,7 @@ def process_chapter_detect_job(parent_job_id: str) -> bool:
                 int(((idx - 1) / total) * 100),
             )
 
-            ok = process_single_detect_page_job(child_id)
+            ok = child_runner(child_id)
             if ok:
                 succeeded += 1
             else:
@@ -426,14 +445,14 @@ def process_chapter_detect_job(parent_job_id: str) -> bool:
                 err_msg = f"All {len(failed_pages)} page(s) failed: {', '.join(failed_pages[:5])}"
             elif failed_pages:
                 final_status = "completed"
-                final_stage = "DETECT_CHAPTER_PARTIAL"
+                final_stage = partial_stage
                 err_msg = (
                     f"{len(failed_pages)}/{total} page(s) failed while others succeeded: "
                     f"{', '.join(failed_pages[:5])}"
                 )
             else:
                 final_status = "completed"
-                final_stage = "DETECT_CHAPTER_FINISHED"
+                final_stage = finished_stage
                 err_msg = None
 
             res = db.execute(
@@ -455,6 +474,360 @@ def process_chapter_detect_job(parent_job_id: str) -> bool:
         hb_thread.join(timeout=1.0)
 
 
+def process_chapter_detect_job(parent_job_id: str) -> bool:
+    return _process_chapter_child_jobs(
+        parent_job_id,
+        process_single_detect_page_job,
+        finished_stage="DETECT_CHAPTER_FINISHED",
+        partial_stage="DETECT_CHAPTER_PARTIAL",
+    )
+
+
+def process_single_inpaint_page_job(job_id: str) -> bool:
+    """Execute real M3a mask generation + inpainting pipeline for one page job."""
+    with SessionLocal() as db:
+        job = db.get(ProcessingJob, job_id)
+        if not job or job.status != "running" or not job.page_id:
+            return False
+        page_id = job.page_id
+        parent_job_id = job.parent_job_id
+        params = dict(job.params or {})
+
+    hb_thread = JobHeartbeatThread(
+        job_id,
+        interval=settings.WORKER_HEARTBEAT_INTERVAL_SECONDS,
+        parent_job_id=parent_job_id,
+    )
+    hb_thread.start()
+
+    try:
+        def check_cancelled() -> bool:
+            if _is_job_cancelled(job_id):
+                return True
+            if parent_job_id and _is_job_cancelled(parent_job_id):
+                return True
+            return False
+
+        def on_progress(stage: str, pct: int) -> None:
+            _update_running_job_progress(job_id, stage, pct)
+
+        with SessionLocal() as db:
+            run_page_inpaint_pipeline(
+                db=db,
+                page_id=page_id,
+                job_id=job_id,
+                bubble_ids=params.get("bubble_ids"),
+                include_types=tuple(params.get("include_types") or ("speech", "narration")),
+                dilate_px=params.get("dilate_px"),
+                method=str(params.get("method") or "auto"),
+                inpaint_provider_name=params.get("inpaint_provider"),
+                force=bool(params.get("force", False)),
+                allow_high_risk=bool(params.get("allow_high_risk", False)),
+                check_cancelled=check_cancelled,
+                progress_callback=on_progress,
+            )
+
+        with SessionLocal() as db:
+            complete_stmt = (
+                update(ProcessingJob)
+                .where(
+                    ProcessingJob.id == job_id,
+                    ProcessingJob.status == "running",
+                )
+                .values(
+                    status="completed",
+                    current_stage="INPAINT_FINISHED",
+                    progress=100,
+                    updated_at=utc_now(),
+                )
+            )
+            res = db.execute(complete_stmt)
+            db.commit()
+            return res.rowcount == 1
+
+    except JobCancelledException:
+        with SessionLocal() as db:
+            db.execute(
+                update(ProcessingJob)
+                .where(
+                    ProcessingJob.id == job_id,
+                    ProcessingJob.status == "running",
+                )
+                .values(status="cancelled", current_stage="CANCELLED", updated_at=utc_now())
+            )
+            db.commit()
+        return False
+
+    except Exception as exc:
+        logger.error(f"[WORKER] Page inpaint job {job_id} (page={page_id}) failed: {exc}", exc_info=True)
+        with SessionLocal() as db:
+            db.execute(
+                update(ProcessingJob)
+                .where(
+                    ProcessingJob.id == job_id,
+                    ProcessingJob.status == "running",
+                )
+                .values(
+                    status="failed",
+                    current_stage="FAILED",
+                    error_message=str(exc),
+                    updated_at=utc_now(),
+                )
+            )
+            db.commit()
+        return False
+
+    finally:
+        hb_thread.stop()
+        hb_thread.join(timeout=1.0)
+
+
+def process_chapter_inpaint_job(parent_job_id: str) -> bool:
+    return _process_chapter_child_jobs(
+        parent_job_id,
+        process_single_inpaint_page_job,
+        finished_stage="INPAINT_CHAPTER_FINISHED",
+        partial_stage="INPAINT_CHAPTER_PARTIAL",
+    )
+
+
+def process_single_translate_page_job(job_id: str) -> bool:
+    """Execute M4 context-aware LLM translation for one page job."""
+    from app.providers.registry import get_provider_registry
+    from app.schemas.translation import TranslatePageRequest
+    from app.services.translation_service import translate_page_sync
+
+    with SessionLocal() as db:
+        job = db.get(ProcessingJob, job_id)
+        if not job or job.status != "running" or not job.page_id:
+            return False
+        page_id = job.page_id
+        parent_job_id = job.parent_job_id
+        params = dict(job.params or {})
+
+    hb_thread = JobHeartbeatThread(
+        job_id,
+        interval=settings.WORKER_HEARTBEAT_INTERVAL_SECONDS,
+        parent_job_id=parent_job_id,
+    )
+    hb_thread.start()
+
+    try:
+        if _is_job_cancelled(job_id) or (parent_job_id and _is_job_cancelled(parent_job_id)):
+            raise JobCancelledException("Job cancelled before translation start.")
+
+        _update_running_job_progress(job_id, "TRANSLATING", 25)
+        registry = get_provider_registry(settings)
+        t_req = TranslatePageRequest(
+            bubble_ids=params.get("bubble_ids"),
+            force=bool(params.get("force", False)),
+            overwrite_manual=bool(params.get("overwrite_manual", False)),
+            dry_run=False,
+            provider=params.get("provider"),
+            model_name=params.get("model_name"),
+            chapter_notes=params.get("chapter_notes"),
+        )
+        with SessionLocal() as db:
+            translate_page_sync(
+                db=db,
+                page_id=page_id,
+                settings=settings,
+                registry=registry,
+                req=t_req,
+                job_id=job_id,
+            )
+
+        if _is_job_cancelled(job_id) or (parent_job_id and _is_job_cancelled(parent_job_id)):
+            raise JobCancelledException("Job cancelled after translation.")
+
+        with SessionLocal() as db:
+            complete_stmt = (
+                update(ProcessingJob)
+                .where(
+                    ProcessingJob.id == job_id,
+                    ProcessingJob.status == "running",
+                )
+                .values(
+                    status="completed",
+                    current_stage="TRANSLATION_FINISHED",
+                    progress=100,
+                    updated_at=utc_now(),
+                )
+            )
+            res = db.execute(complete_stmt)
+            db.commit()
+            return res.rowcount == 1
+
+    except JobCancelledException:
+        with SessionLocal() as db:
+            db.execute(
+                update(ProcessingJob)
+                .where(
+                    ProcessingJob.id == job_id,
+                    ProcessingJob.status == "running",
+                )
+                .values(status="cancelled", current_stage="CANCELLED", updated_at=utc_now())
+            )
+            db.commit()
+        return False
+
+    except Exception as exc:
+        logger.error(f"[WORKER] Page translation job {job_id} (page={page_id}) failed: {exc}", exc_info=True)
+        with SessionLocal() as db:
+            db.execute(
+                update(ProcessingJob)
+                .where(
+                    ProcessingJob.id == job_id,
+                    ProcessingJob.status == "running",
+                )
+                .values(
+                    status="failed",
+                    current_stage="FAILED",
+                    error_message=str(exc),
+                    updated_at=utc_now(),
+                )
+            )
+            db.commit()
+        return False
+
+    finally:
+        hb_thread.stop()
+        hb_thread.join(timeout=1.0)
+
+
+def process_chapter_translate_job(parent_job_id: str) -> bool:
+    return _process_chapter_child_jobs(
+        parent_job_id,
+        process_single_translate_page_job,
+        finished_stage="TRANSLATE_CHAPTER_FINISHED",
+        partial_stage="TRANSLATE_CHAPTER_PARTIAL",
+    )
+
+
+def process_single_attach_bubbles_job(job_id: str) -> bool:
+    """Execute background balloon reattachment (single bubble or whole page) with heartbeat & progress."""
+    with SessionLocal() as db:
+        job = db.get(ProcessingJob, job_id)
+        if not job or job.status != "running" or not job.page_id:
+            return False
+        page_id = job.page_id
+        parent_job_id = job.parent_job_id
+        params = dict(job.params or {})
+
+    hb_thread = JobHeartbeatThread(
+        job_id,
+        interval=settings.WORKER_HEARTBEAT_INTERVAL_SECONDS,
+        parent_job_id=parent_job_id,
+    )
+    hb_thread.start()
+
+    try:
+        from app.services import bubble_service
+        from app.storage.file_store import FileStore
+
+        def check_cancelled() -> bool:
+            if _is_job_cancelled(job_id):
+                return True
+            if parent_job_id and _is_job_cancelled(parent_job_id):
+                return True
+            return False
+
+        def on_progress(stage: str, pct: int) -> None:
+            _update_running_job_progress(job_id, stage, pct)
+
+        file_store = FileStore(settings.STORAGE_ROOT)
+        target_bubble_id = params.get("bubble_id")
+        with SessionLocal() as db:
+            if target_bubble_id:
+                bubble_service.attach_bubble_to_detected_frame(
+                    db,
+                    str(target_bubble_id),
+                    file_store=file_store,
+                    check_cancelled=check_cancelled,
+                    progress_callback=on_progress,
+                )
+            else:
+                bubble_service.attach_page_bubbles_to_detected_frames(
+                    db,
+                    page_id,
+                    file_store=file_store,
+                    check_cancelled=check_cancelled,
+                    progress_callback=on_progress,
+                )
+
+        with SessionLocal() as db:
+            complete_stmt = (
+                update(ProcessingJob)
+                .where(
+                    ProcessingJob.id == job_id,
+                    ProcessingJob.status == "running",
+                )
+                .values(
+                    status="completed",
+                    current_stage="ATTACH_FINISHED",
+                    progress=100,
+                    updated_at=utc_now(),
+                )
+            )
+            res = db.execute(complete_stmt)
+            db.commit()
+            return res.rowcount == 1
+
+    except RuntimeError as exc:
+        if "ATTACH_CANCELLED" in str(exc):
+            with SessionLocal() as db:
+                db.execute(
+                    update(ProcessingJob)
+                    .where(
+                        ProcessingJob.id == job_id,
+                        ProcessingJob.status == "running",
+                    )
+                    .values(status="cancelled", current_stage="CANCELLED", updated_at=utc_now())
+                )
+                db.commit()
+            return False
+        logger.error(f"[WORKER] Attach bubbles job {job_id} (page={page_id}) failed: {exc}", exc_info=True)
+        with SessionLocal() as db:
+            db.execute(
+                update(ProcessingJob)
+                .where(
+                    ProcessingJob.id == job_id,
+                    ProcessingJob.status == "running",
+                )
+                .values(
+                    status="failed",
+                    current_stage="FAILED",
+                    error_message=str(exc),
+                    updated_at=utc_now(),
+                )
+            )
+            db.commit()
+        return False
+
+    except Exception as exc:
+        logger.error(f"[WORKER] Attach bubbles job {job_id} (page={page_id}) failed: {exc}", exc_info=True)
+        with SessionLocal() as db:
+            db.execute(
+                update(ProcessingJob)
+                .where(
+                    ProcessingJob.id == job_id,
+                    ProcessingJob.status == "running",
+                )
+                .values(
+                    status="failed",
+                    current_stage="FAILED",
+                    error_message=str(exc),
+                    updated_at=utc_now(),
+                )
+            )
+            db.commit()
+        return False
+
+    finally:
+        hb_thread.stop()
+        hb_thread.join(timeout=1.0)
+
+
 def process_claimed_job(job_id: str) -> bool:
     with SessionLocal() as db:
         job = db.get(ProcessingJob, job_id)
@@ -468,6 +841,16 @@ def process_claimed_job(job_id: str) -> bool:
         return process_single_detect_page_job(job_id)
     if jtype == "detect_chapter":
         return process_chapter_detect_job(job_id)
+    if jtype == "inpaint_page":
+        return process_single_inpaint_page_job(job_id)
+    if jtype == "inpaint_chapter":
+        return process_chapter_inpaint_job(job_id)
+    if jtype == "translate_page":
+        return process_single_translate_page_job(job_id)
+    if jtype == "translate_chapter":
+        return process_chapter_translate_job(job_id)
+    if jtype == "attach_bubbles":
+        return process_single_attach_bubbles_job(job_id)
     logger.error(f"[WORKER] Unknown job_type '{jtype}' for job {job_id}")
     return False
 

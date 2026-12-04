@@ -6,7 +6,7 @@ from app.config import get_settings
 from app.core.database import get_db
 from app.schemas.common import HealthResponse
 from app.services.reaper_service import check_worker_status
-from app.api.v1 import projects, chapters, pages, jobs, bubbles, providers
+from app.api.v1 import projects, chapters, pages, jobs, bubbles, providers, translation
 
 settings = get_settings()
 
@@ -42,4 +42,5 @@ api_router.include_router(pages.router)
 api_router.include_router(jobs.router)
 api_router.include_router(bubbles.router)
 api_router.include_router(providers.router)
+api_router.include_router(translation.router)
 

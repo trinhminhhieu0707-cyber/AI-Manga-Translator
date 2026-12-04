@@ -30,6 +30,7 @@ class Bubble(Base):
     status: Mapped[str] = mapped_column(String(30), default="detected", nullable=False)
     is_manual: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     order_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_ignored: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
@@ -39,5 +40,8 @@ class Bubble(Base):
     page: Mapped["Page"] = relationship("Page", back_populates="bubbles")
     ocr_results: Mapped[List["OCRResult"]] = relationship(
         "OCRResult", back_populates="bubble", cascade="all, delete-orphan", order_by="OCRResult.created_at.asc()"
+    )
+    translations: Mapped[List["Translation"]] = relationship(
+        "Translation", back_populates="bubble", cascade="all, delete-orphan", order_by="Translation.created_at.asc()"
     )
 

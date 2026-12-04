@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import List, Optional
-from sqlalchemy import String, Text, DateTime
+from sqlalchemy import String, Integer, Text, DateTime
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, generate_uuid, utc_now
@@ -17,6 +17,7 @@ class Project(Base):
     reading_direction: Mapped[str] = mapped_column(String(10), default="rtl", nullable=False)
     translation_style: Mapped[str] = mapped_column(String(50), default="default", nullable=False)
     character_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    context_window_pages: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -26,5 +27,11 @@ class Project(Base):
     # Relationships
     chapters: Mapped[List["Chapter"]] = relationship(
         "Chapter", back_populates="project", cascade="all, delete-orphan", order_by="Chapter.chapter_number"
+    )
+    glossary_entries: Mapped[List["GlossaryEntry"]] = relationship(
+        "GlossaryEntry", back_populates="project", cascade="all, delete-orphan"
+    )
+    translation_memory_entries: Mapped[List["TranslationMemory"]] = relationship(
+        "TranslationMemory", back_populates="project", cascade="all, delete-orphan"
     )
 
