@@ -19,6 +19,7 @@ from app.core.exceptions import (
 )
 from app.api.router import api_router
 from app.models.job import ProcessingJob
+from app.services.job_service import _compute_sub_jobs_summary
 from app.services.reaper_service import reap_stale_jobs
 
 settings = get_settings()
@@ -89,6 +90,11 @@ def _get_job_snapshot_sync(job_id: str) -> Optional[Dict[str, Any]]:
         if not job:
             return None
         is_sim = job.job_type == "demo"
+        sub_summary = (
+            _compute_sub_jobs_summary(db, job.id)
+            if job.job_type == "detect_chapter"
+            else None
+        )
         return {
             "job_id": job.id,
             "chapter_id": job.chapter_id,
@@ -101,6 +107,7 @@ def _get_job_snapshot_sync(job_id: str) -> Optional[Dict[str, Any]]:
             "updated_at": job.updated_at.isoformat() if job.updated_at else None,
             "is_simulation": is_sim,
             "notice": "[SIMULATED / DEMO - NOT AI]" if is_sim else "[AI PIPELINE]",
+            "sub_jobs_summary": sub_summary,
         }
 
 
@@ -128,6 +135,7 @@ async def websocket_job_progress(websocket: WebSocket, job_id: str):
                 job_data["progress"],
                 job_data["current_stage"],
                 job_data["updated_at"],
+                str(job_data.get("sub_jobs_summary")),
             )
 
             # Send update only when state changes

@@ -30,5 +30,6 @@ if ($hasWT) {
 }
 
 Write-Host "`nAll 3 processes launched! You can monitor each in its dedicated terminal." -ForegroundColor Green
+Write-Host "Manual worker command (from repo root): cd backend; .\.venv\Scripts\python.exe -m app.pipeline.worker" -ForegroundColor DarkGray
 Write-Host "Note: QuickEdit mode was disabled locally for these console sessions via SetConsoleMode (no registry change)." -ForegroundColor Cyan
 Write-Host "Open http://localhost:5173 in your browser." -ForegroundColor Cyan

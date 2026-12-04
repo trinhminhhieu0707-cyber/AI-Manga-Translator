@@ -132,6 +132,16 @@ describe('Design Tokens WCAG 2.1 AA Contrast Verification', () => {
       expect(htmlContent).not.toMatch(/class=["'][^"']*bg-slate-950/i);
     });
 
+    it('workspace canvas defines project token --canvas without hardcoded hex or dark classes', () => {
+      const cssPath = path.resolve(__dirname, '../index.css');
+      const modalPath = path.resolve(__dirname, '../components/pages/PagePreviewModal.tsx');
+      const cssContent = fs.readFileSync(cssPath, 'utf-8');
+      const modalContent = fs.readFileSync(modalPath, 'utf-8');
+      expect(cssContent).toContain('--canvas:');
+      expect(modalContent).toContain('bg-canvas');
+      expect(modalContent).not.toMatch(/#E6E4DC|#1E1E24|dark:/i);
+    });
+
     it('index.css must not contain blurred shadows or glow filters', () => {
       const indexCssPath = path.resolve(__dirname, '../index.css');
       const cssContent = fs.readFileSync(indexCssPath, 'utf-8');

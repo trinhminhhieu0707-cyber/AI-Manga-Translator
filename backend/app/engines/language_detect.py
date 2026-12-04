@@ -9,7 +9,7 @@ is inspected via Unicode script ranges to detect Japanese vs non-Japanese script
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Iterable, Tuple
+from typing import Dict, Iterable, Optional, Tuple
 
 
 @dataclass
@@ -130,4 +130,83 @@ def infer_page_language_from_ocr(
         warning="Auto Detect (experimental): tentative Japanese ('ja') classification.",
         script_counts=counts,
     )
+
+
+_LANG_VI_LABELS: Dict[str, str] = {
+    "ja": "Tiếng Nhật",
+    "en": "Tiếng Anh",
+    "ko": "Tiếng Hàn",
+    "zh": "Tiếng Trung",
+}
+
+
+def check_page_language_mismatch(
+    texts: Iterable[str],
+    project_source_language: str,
+    *,
+    page_detected_language: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Return a mild, human-friendly Vietnamese warning when a page's OCR text
+    (or previously detected language) appears mismatched with the project's
+    configured source_language (e.g. Kana script inside an 'en' project).
+    """
+    proj_lang = (project_source_language or "").strip().lower()
+    if proj_lang in ("", "auto", "unknown"):
+        return None
+
+    proj_label = _LANG_VI_LABELS.get(proj_lang, proj_lang)
+    counts = classify_unicode_scripts(texts)
+    total = sum(counts.values())
+
+    if total > 0:
+        if proj_lang == "en":
+            if counts["kana"] >= 3 or (
+                counts["kana"] >= 1 and (counts["kana"] + counts["cjk"]) > counts["latin"]
+            ):
+                return (
+                    f"Trang này có nhiều ký tự tiếng Nhật (Kana/Kanji) nhưng dự án đang đặt Ngôn ngữ nguồn là {proj_label}. "
+                    f"Nếu đây là truyện tiếng Nhật, hãy đổi Ngôn ngữ nguồn của dự án sang Tiếng Nhật."
+                )
+            if counts["hangul"] >= 3 or counts["hangul"] > counts["latin"]:
+                return (
+                    f"Trang này có nhiều ký tự tiếng Hàn (Hangul), có thể không khớp Ngôn ngữ nguồn {proj_label} của dự án."
+                )
+        elif proj_lang == "ja":
+            if counts["hangul"] >= 3 and counts["hangul"] > (counts["kana"] + counts["cjk"]):
+                return (
+                    f"Trang này có nhiều ký tự tiếng Hàn (Hangul), có thể không khớp Ngôn ngữ nguồn {proj_label} của dự án."
+                )
+            if (
+                counts["latin"] >= 12
+                and counts["kana"] == 0
+                and counts["cjk"] == 0
+                and counts["latin"] > 0.8 * total
+            ):
+                return (
+                    f"Trang này chủ yếu gồm chữ Latin/Tiếng Anh, có thể không khớp Ngôn ngữ nguồn {proj_label} của dự án."
+                )
+        elif proj_lang == "ko":
+            if counts["kana"] >= 3 and counts["kana"] > counts["hangul"]:
+                return (
+                    f"Trang này có nhiều ký tự tiếng Nhật (Kana), có thể không khớp Ngôn ngữ nguồn {proj_label} của dự án."
+                )
+        elif proj_lang == "zh":
+            if counts["kana"] >= 3:
+                return (
+                    f"Trang này có nhiều ký tự tiếng Nhật (Kana), có thể không khớp Ngôn ngữ nguồn {proj_label} của dự án."
+                )
+            if counts["hangul"] >= 3:
+                return (
+                    f"Trang này có nhiều ký tự tiếng Hàn (Hangul), có thể không khớp Ngôn ngữ nguồn {proj_label} của dự án."
+                )
+        return None
+
+    det_lang = (page_detected_language or "").strip().lower()
+    if det_lang and det_lang not in ("auto", "unknown", proj_lang):
+        det_label = _LANG_VI_LABELS.get(det_lang, det_lang)
+        return (
+            f"Trang này trước đó được nhận diện là {det_label}, khác với Ngôn ngữ nguồn hiện tại của dự án ({proj_label})."
+        )
+    return None
 

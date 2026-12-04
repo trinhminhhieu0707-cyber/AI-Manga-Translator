@@ -18,6 +18,7 @@ from app.models.page import Page
 from app.pipeline.pipeline_context import PipelineContext, sha256_json
 from app.pipeline.stages.base import is_stage_cache_hit, record_stage_run
 from app.providers.base import OCRProvider
+from app.services.bubble_service import sync_bubble_review_state
 
 logger = get_logger("pipeline.stages.ocr")
 
@@ -174,11 +175,12 @@ def run_ocr_stage(
             status="valid",
         )
         db.add(ocr_rec)
-
-        if avg_conf < settings.LOW_CONFIDENCE_THRESHOLD or bubble.bubble_type == "unknown":
-            bubble.status = "needs_review"
-        elif not bubble.is_manual:
-            bubble.status = "detected"
+        sync_bubble_review_state(
+            bubble,
+            settings,
+            ocr_result=ocr_rec,
+            force_unreviewed=True,
+        )
         bubble.updated_at = utc_now()
 
         all_texts.append(joined_text)

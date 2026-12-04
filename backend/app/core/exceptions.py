@@ -1,5 +1,6 @@
 from typing import Any, Optional
 from fastapi import Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -127,7 +128,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         code="VALIDATION_ERROR",
         message="Request payload validation failed.",
-        details=exc.errors(),
+        details=jsonable_encoder(exc.errors(), custom_encoder={Exception: str}),
     )
 
 

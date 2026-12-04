@@ -72,8 +72,8 @@ export const DemoJobCard: React.FC<DemoJobCardProps> = ({ chapterId }) => {
         title: 'Worker Process đang Offline',
         message:
           'Backend API đang chạy nhưng chưa phát hiện Worker process nào để tiếp nhận job từ hàng đợi SQLite.',
-        action: 'Mở một cửa sổ PowerShell mới và chạy Worker:',
-        command: 'python -m app.pipeline.worker',
+        action: 'Mở một cửa sổ PowerShell mới tại thư mục gốc và chạy Worker:',
+        command: 'cd backend; .\\.venv\\Scripts\\python.exe -m app.pipeline.worker',
       };
     }
     return {
@@ -173,9 +173,9 @@ export const DemoJobCard: React.FC<DemoJobCardProps> = ({ chapterId }) => {
             <p className="text-ink">
               Theo đúng Spec v3, job đang nằm trong hàng đợi SQLite. Nếu bạn chưa khởi động Worker process, hãy mở terminal mới và chạy:
             </p>
-            <div className="p-2 rounded bg-paper font-mono text-[11px] text-ink flex items-center space-x-2 border-2 border-ink">
+            <div className="p-2 rounded bg-paper font-mono text-[11px] text-ink flex items-center space-x-2 border-2 border-ink select-all">
               <Terminal className="w-3.5 h-3.5 text-ink flex-shrink-0" />
-              <span>python -m app.pipeline.worker</span>
+              <span>cd backend; .\.venv\Scripts\python.exe -m app.pipeline.worker</span>
             </div>
           </div>
         </div>

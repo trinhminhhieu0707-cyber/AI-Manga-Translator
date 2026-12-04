@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.core.logging import get_logger
+from app.engines.review_flags import check_low_resolution_warning
 from app.engines.tiling import compute_tile_windows
 from app.models.base import utc_now
 from app.pipeline.pipeline_context import PipelineContext, sha256_json
@@ -60,7 +61,22 @@ def run_preprocessing_stage(db: Session, ctx: PipelineContext, settings: Setting
         )
     )
 
-    output_ref = json.dumps({"tile_count": len(ctx.tiles), "width": ctx.width, "height": ctx.height})
+    low_res_warning = check_low_resolution_warning(
+        ctx.width, ctx.height, settings.LOW_RESOLUTION_LONG_EDGE_THRESHOLD
+    )
+    if low_res_warning and low_res_warning not in ctx.warnings:
+        ctx.warnings.append(low_res_warning)
+
+    output_ref = json.dumps(
+        {
+            "tile_count": len(ctx.tiles),
+            "width": ctx.width,
+            "height": ctx.height,
+            "low_resolution": low_res_warning is not None,
+            "low_resolution_warning": low_res_warning,
+        },
+        ensure_ascii=False,
+    )
     status = "cached" if cached else "completed"
     ctx.stage_statuses["preprocessing"] = status
 

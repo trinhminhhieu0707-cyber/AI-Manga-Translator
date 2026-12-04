@@ -6,6 +6,7 @@ from app.config import get_settings
 from app.core.database import get_db
 from app.storage.file_store import FileStore
 from app.schemas.chapter import ChapterUpdate, ChapterResponse, ChapterDetailResponse
+from app.schemas.inpaint import InpaintChapterJobRequest
 from app.schemas.page import PageResponse, ReorderPagesRequest, UploadBatchResponse
 from app.schemas.job import JobResponse, DemoJobCreate, DetectJobRequest
 from app.services import chapter_service, upload_service, page_service, job_service
@@ -85,5 +86,15 @@ def detect_chapter(
     db: Session = Depends(get_db),
 ):
     job = job_service.create_chapter_detect_job(db, id, payload)
+    return job_service._to_job_response(job, db=db)
+
+
+@router.post("/{id}/inpaint", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
+def inpaint_chapter(
+    id: str,
+    payload: InpaintChapterJobRequest = InpaintChapterJobRequest(),
+    db: Session = Depends(get_db),
+):
+    job = job_service.create_chapter_inpaint_job(db, id, payload)
     return job_service._to_job_response(job, db=db)
 

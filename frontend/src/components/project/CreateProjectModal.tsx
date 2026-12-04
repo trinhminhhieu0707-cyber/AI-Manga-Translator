@@ -1,7 +1,15 @@
 import React, { useState } from 'react';
 import { X, Sparkles } from 'lucide-react';
 import { useCreateProject } from '@/hooks/useProjects';
+import { useProviders } from '@/hooks/useBubbles';
 import { ReadingDirection } from '@/types';
+import {
+  SOURCE_LANGUAGE_OPTIONS,
+  TARGET_LANGUAGE_OPTIONS,
+  formatSourceLanguageOptionLabel,
+  getSupportedOcrLanguages,
+  isOcrLanguageSupported,
+} from '@/utils/bubbleLabels';
 
 interface CreateProjectModalProps {
   isOpen: boolean;
@@ -13,6 +21,8 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
   onClose,
 }) => {
   const createProject = useCreateProject();
+  const { data: providersData } = useProviders();
+  const supportedOcrLangs = getSupportedOcrLanguages(providersData);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -91,16 +101,25 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                 Ngôn ngữ gốc
               </label>
               <select
+                aria-label="Ngôn ngữ gốc"
                 value={sourceLanguage}
                 onChange={(e) => setSourceLanguage(e.target.value)}
                 className="w-full px-3 py-2 rounded-md bg-paper border-2 border-ink text-sm text-ink outline-none"
               >
-                <option value="auto">Auto Detect (Tự nhận diện)</option>
-                <option value="ja">Tiếng Nhật (Manga)</option>
-                <option value="ko">Tiếng Hàn (Manhwa)</option>
-                <option value="zh">Tiếng Trung (Manhua)</option>
-                <option value="en">Tiếng Anh (Comic)</option>
+                {SOURCE_LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {formatSourceLanguageOptionLabel(opt, supportedOcrLangs)}
+                  </option>
+                ))}
               </select>
+              {!isOcrLanguageSupported(sourceLanguage, providersData) && (
+                <p
+                  data-testid="create-project-coming-soon-hint"
+                  className="mt-1 text-[11px] text-amber-800 font-medium leading-snug"
+                >
+                  Đọc chữ (OCR) cho ngôn ngữ này sắp có trong bản cập nhật tới.
+                </p>
+              )}
             </div>
 
             <div>
@@ -108,12 +127,16 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                 Ngôn ngữ dịch
               </label>
               <select
+                aria-label="Ngôn ngữ dịch"
                 value={targetLanguage}
                 onChange={(e) => setTargetLanguage(e.target.value)}
                 className="w-full px-3 py-2 rounded-md bg-paper border-2 border-ink text-sm text-ink outline-none"
               >
-                <option value="vi">Tiếng Việt</option>
-                <option value="en">Tiếng Anh</option>
+                {TARGET_LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

@@ -131,6 +131,21 @@ MANGA_OCR_ONNX_FILES: List[ModelFileSpec] = [
     ),
 ]
 
+RAPIDOCR_EN_FILES: List[ModelFileSpec] = [
+    ModelFileSpec(
+        repo_id="SWHL/RapidOCR",
+        filename="PP-OCRv4/ch_PP-OCRv4_det_infer.onnx",
+        target_subdir="ocr/rapidocr-en",
+        sha256="d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
+    ),
+    ModelFileSpec(
+        repo_id="SWHL/RapidOCR",
+        filename="PP-OCRv3/en_PP-OCRv3_rec_infer.onnx",
+        target_subdir="ocr/rapidocr-en",
+        sha256="ef7abd8bd3629ae57ea2c28b425c1bd258a871b93fd2fe7c433946ade9b5d9ea",
+    ),
+]
+
 MANGA_OCR_PYTORCH_EVAL_FILES: List[ModelFileSpec] = [
     ModelFileSpec(
         repo_id="kha-white/manga-ocr-base",
@@ -262,6 +277,7 @@ def main() -> int:
 
     if not args.skip_ocr:
         specs.extend(MANGA_OCR_ONNX_FILES)
+        specs.extend(RAPIDOCR_EN_FILES)
 
     if args.include_eval_pytorch:
         specs.extend(MANGA_OCR_PYTORCH_EVAL_FILES)

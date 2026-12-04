@@ -13,6 +13,8 @@ class AssetResponse(BaseSchema):
     mime_type: str
     checksum: str
     version: int
+    status: str = "active"
+    metadata_json: Optional[dict] = None
     created_at: datetime
 
 
@@ -27,6 +29,16 @@ class PageResponse(BaseSchema):
     checksum: str
     detected_source_language: Optional[str] = None
     status: str
+    low_resolution: bool = False
+    low_resolution_warning: Optional[str] = None
+    bubble_count: int = 0
+    needs_review_count: int = 0
+    ignored_count: int = 0
+    active_job_id: Optional[str] = None
+    active_job_status: Optional[str] = None
+    active_job_stage: Optional[str] = None
+    active_job_progress: Optional[int] = None
+    last_error: Optional[str] = None
     created_at: datetime
     thumbnail_url: Optional[str] = None
     image_url: Optional[str] = None

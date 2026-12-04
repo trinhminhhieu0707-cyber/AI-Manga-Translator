@@ -1,10 +1,13 @@
 from typing import List, Optional
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundError
+from app.models.base import utc_now
 from app.models.project import Project
 from app.models.chapter import Chapter
+from app.models.page import Page
+from app.models.processing_run import ProcessingRun
 from app.schemas.project import ProjectCreate, ProjectUpdate, ProjectDetailResponse
 from app.storage.paths import get_project_dir
 from app.storage.file_store import FileStore
@@ -60,9 +63,48 @@ def get_project_detail(db: Session, project_id: str) -> ProjectDetailResponse:
 
 def update_project(db: Session, project_id: str, data: ProjectUpdate) -> Project:
     project = get_project(db, project_id)
+    old_source_lang = project.source_language
+    old_target_lang = project.target_language
+    old_style = project.translation_style
+    old_notes = project.character_notes
+
     update_data = data.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(project, field, value)
+
+    source_changed = project.source_language != old_source_lang
+    translation_context_changed = (
+        project.target_language != old_target_lang
+        or project.translation_style != old_style
+        or project.character_notes != old_notes
+    )
+    if source_changed or translation_context_changed:
+        page_ids = list(
+            db.scalars(
+                select(Page.id)
+                .join(Chapter, Page.chapter_id == Chapter.id)
+                .where(Chapter.project_id == project_id)
+            ).all()
+        )
+        if page_ids:
+            stages_to_invalidate = (
+                ["ocr", "translation", "typesetting"]
+                if source_changed
+                else ["translation", "typesetting"]
+            )
+            db.execute(
+                update(ProcessingRun)
+                .where(
+                    ProcessingRun.page_id.in_(page_ids),
+                    ProcessingRun.stage_name.in_(stages_to_invalidate),
+                    ProcessingRun.status.in_(["completed", "cached"]),
+                )
+                .values(status="invalidated")
+            )
+        from app.services.translation_service import mark_project_translations_stale
+        mark_project_translations_stale(db, project_id)
+        project.updated_at = utc_now()
+
     db.commit()
     db.refresh(project)
     return project

@@ -14,6 +14,7 @@ export default {
       colors: {
         paper: 'var(--paper)',
         surface: 'var(--surface)',
+        canvas: 'var(--canvas)',
         ink: {
           DEFAULT: 'var(--ink)',
           soft: 'var(--ink-soft)',

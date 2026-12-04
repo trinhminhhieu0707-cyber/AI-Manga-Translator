@@ -69,7 +69,11 @@ def test_real_manga_page_detect_ocr_reading_order():
         assert len(grouped) >= 5
 
         nodes = [
-            ReadingOrderNode(item_id=str(i), bbox=g.bubble_bbox or g.bbox)
+            ReadingOrderNode(
+                item_id=str(i),
+                bbox=g.bubble_bbox or g.bbox,
+                bubble_type=g.bubble_type,
+            )
             for i, g in enumerate(grouped)
         ]
         order = compute_reading_order(nodes, reading_direction="rtl", page_width=rgb.width, page_height=rgb.height)

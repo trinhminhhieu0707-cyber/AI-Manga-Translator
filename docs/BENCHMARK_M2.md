@@ -36,15 +36,18 @@
   - **Exact agreement**: **32 / 32 (100.0%)**
   - **Mean CER giữa ONNX và PyTorch**: **0.00%**
   - Thời gian tải: ONNX `1.01s` vs PyTorch `11.24s`; thời gian chạy ấm trung bình: ONNX `404.2 ms/crop` vs PyTorch `365.8 ms/crop` (bản PyTorch dùng `num_beams=1` có KV-cache, bản ONNX không KV-cache nhưng tiết kiệm đáng kể chi phí nạp & RAM).
-- **Hiệu chỉnh `LOW_CONFIDENCE_THRESHOLD`**:
+- **Hiệu chỉnh tách hai ngưỡng review (`LOW_OCR_CONFIDENCE_THRESHOLD` & `LOW_DETECTION_SCORE_THRESHOLD`)**:
   - Crop đúng hoàn toàn trên tập sạch: `min = 0.8559`, `mean = 0.9908`.
   - Các lỗi OCR thực tế (chèn ký tự `「`/`一`/`。` ở câu 2 cột dọc): confidence trong khoảng `0.8251` – `0.9322` (đa số `<= 0.88`).
   - Crop suy giảm mạnh/nhận diện sai (`low_contrast_tiny`, `rotated_sfx`, `clipped_partial`, `halftone_non_text`): confidence `0.4485` – `0.8371`.
-  - **Chốt `LOW_CONFIDENCE_THRESHOLD = 0.88`** (thay cho mức 0.75 ban đầu) để bắt được phần lớn lỗi OCR thực tế và toàn bộ vùng suy giảm/SFX sai.
+  - **Tách 2 ngưỡng tạm thời**:
+    - `LOW_OCR_CONFIDENCE_THRESHOLD = 0.88`: chỉ so với điểm OCR (bắt các ca lỗi OCR / mờ / SFX sai).
+    - `LOW_DETECTION_SCORE_THRESHOLD = 0.50`: chỉ so với điểm detector (tránh đánh dấu nhầm các `speech` bubble hợp lệ có điểm detector ~`0.75–0.87`).
+    - Kèm danh sách lý do cụ thể (`review_reasons`: `ocr_low`, `detection_low`, `text_free`, `bubble_only`, `text_bubble_orphan`, `ocr_empty`, `ocr_invalidated`).
 
 ## 5. Khuyến nghị & Lưu ý giới hạn của bộ đo
 - **Lưu ý quan trọng về bộ mẫu**: Bộ ảnh benchmark hiện tại hoàn toàn là **ảnh tổng hợp sinh bằng Pillow** (`backend/tests/fixtures/synthetic_manga/`) nên các chỉ số Recall/Precision ở trên **chỉ mang tính tham khảo kỹ thuật**, chưa phản ánh đầy đủ độ phức tạp của trang truyện scan thật (nhiễu giấy, SFX vẽ tay, nét mảnh, bóng thoại chồng nhau).
-- **Ngưỡng `LOW_CONFIDENCE_THRESHOLD = 0.88` là tạm thời**: Ngưỡng này mới được hiệu chỉnh trên tập crop tổng hợp + crop làm mờ/xoay nhân tạo và sẽ được rà soát lại sau khi chạy kiểm thử thực tế trên truyện thật bằng `scripts/debug_detect.py`.
+- **Hai ngưỡng `LOW_OCR_CONFIDENCE_THRESHOLD = 0.88` và `LOW_DETECTION_SCORE_THRESHOLD = 0.50` là tạm thời**: sẽ được rà soát lại sau khi chạy kiểm thử thực tế trên truyện thật bằng `scripts/debug_detect.py`.
 - Giữ kích thước đầu vào detector ở **`640×640`** (tăng lên `800×800` hoặc giảm xuống `480×480` đều làm giảm Recall xuống `50.0%` vì model được train ở `640`).
 - Mặc định giữ **`DETECTION_MODEL_VARIANT=fp32` (`detector.onnx`)** (`0.86s`/trang, tổng RAM đỉnh cả Detection + OCR ~`0.92 GB`); có thể chuyển nhanh sang `int8` hoặc `v4-s_int8` (`0.37s`/trang, `252.4 MB` RSS cho detector) qua biến `.env` `DETECTION_MODEL_VARIANT` để đối chiếu trên truyện thật.
 

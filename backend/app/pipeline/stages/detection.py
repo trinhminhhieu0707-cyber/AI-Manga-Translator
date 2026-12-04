@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -24,6 +24,7 @@ from app.models.ocr_result import OCRResult
 from app.pipeline.pipeline_context import PipelineContext, sha256_json
 from app.pipeline.stages.base import is_stage_cache_hit, record_stage_run
 from app.providers.base import DetectionProvider
+from app.services.bubble_service import invalidate_downstream_runs, sync_bubble_review_state
 
 logger = get_logger("pipeline.stages.detection")
 
@@ -132,76 +133,138 @@ def run_detection_stage(
     )
     ctx.logical_bubbles = logical_bubbles
 
-    # Preserve manual bubbles and any manual OCR edits on overlapping old auto bubbles
-    preserved_manual_ocr: List[Tuple[Tuple[float, float, float, float], OCRResult, bool, int]] = []
-    for old_b in existing_bubbles:
-        if old_b.is_manual:
-            continue
-        cur_ocr = next((o for o in reversed(old_b.ocr_results) if o.is_current), None)
-        if ctx.preserve_manual and cur_ocr and cur_ocr.is_manual_edit and cur_ocr.status == "valid":
-            old_bbox = tuple(float(v) for v in old_b.geometry["bbox"])
-            preserved_manual_ocr.append((old_bbox, cur_ocr, old_b.order_locked, old_b.reading_order))
-        db.delete(old_b)
-    db.flush()
-
-    used_preserved = set()
-    created_count = 0
-    for idx, lb in enumerate(logical_bubbles, start=1):
-        geom = {
-            "bbox": [round(v, 2) for v in lb.bbox],
-            "bubble_bbox": [round(v, 2) for v in lb.bubble_bbox] if lb.bubble_bbox else None,
-            "text_regions": [[round(v, 2) for v in r] for r in lb.text_regions],
-            "orientation_hint": lb.orientation_hint,
-            "source_class": lb.source_class,
-        }
-        status = lb.status
-        if lb.confidence < settings.LOW_CONFIDENCE_THRESHOLD:
-            status = "needs_review"
-
-        matched_ocr: Optional[OCRResult] = None
-        matched_locked = False
-        matched_order = idx
-        best_iou = 0.0
-        for p_idx, (old_bbox, ocr_obj, old_locked, old_order) in enumerate(preserved_manual_ocr):
-            if p_idx in used_preserved:
-                continue
-            iou = compute_iou(lb.bbox, old_bbox)
-            if iou >= 0.50 and iou > best_iou:
-                best_iou = iou
-                matched_ocr = ocr_obj
-                matched_locked = old_locked
-                matched_order = old_order
-                used_preserved.add(p_idx)
-
-        new_bubble = Bubble(
-            page_id=ctx.page_id,
-            bubble_type=lb.bubble_type,
-            geometry=geom,
-            reading_order=matched_order,
-            confidence=lb.confidence,
-            status="reviewed" if matched_ocr else status,
-            is_manual=False,
-            order_locked=matched_locked,
-        )
-        db.add(new_bubble)
+    if not ctx.preserve_manual:
+        for old_b in existing_bubbles:
+            db.delete(old_b)
         db.flush()
 
-        if matched_ocr is not None:
-            copied_ocr = OCRResult(
-                bubble_id=new_bubble.id,
-                provider=matched_ocr.provider,
-                provider_version=matched_ocr.provider_version,
-                source_text=matched_ocr.source_text,
-                detected_language=matched_ocr.detected_language,
-                confidence=matched_ocr.confidence,
-                orientation=matched_ocr.orientation,
-                is_manual_edit=True,
-                is_current=True,
-                status="valid",
+        created_count = 0
+        for idx, lb in enumerate(logical_bubbles, start=1):
+            geom = {
+                "bbox": [round(v, 2) for v in lb.bbox],
+                "bubble_bbox": [round(v, 2) for v in lb.bubble_bbox] if lb.bubble_bbox else None,
+                "text_regions": [[round(v, 2) for v in r] for r in lb.text_regions],
+                "orientation_hint": lb.orientation_hint,
+                "source_class": lb.source_class,
+            }
+            new_bubble = Bubble(
+                page_id=ctx.page_id,
+                bubble_type=lb.bubble_type,
+                geometry=geom,
+                reading_order=idx,
+                confidence=lb.confidence,
+                status=lb.status,
+                is_manual=False,
+                order_locked=False,
+                is_ignored=False,
             )
-            db.add(copied_ocr)
+            sync_bubble_review_state(new_bubble, settings, use_ocr=False)
+            db.add(new_bubble)
+            created_count += 1
+    else:
+        # Preserve manual bubbles and match overlapping auto bubbles in-place (IoU >= 0.50)
+        # so bubble IDs, OCR history, and future translation references stay intact.
+        kept_manual_boxes: List[Tuple[float, float, float, float]] = []
+        auto_existing: List[Bubble] = []
+        for old_b in existing_bubbles:
+            if old_b.is_manual:
+                kept_manual_boxes.append(tuple(float(v) for v in old_b.geometry["bbox"]))  # type: ignore[arg-type]
+            else:
+                auto_existing.append(old_b)
 
-        created_count += 1
+        unclaimed_logical: List[Tuple[int, Any]] = []
+        for idx, lb in enumerate(logical_bubbles, start=1):
+            if any(compute_iou(lb.bbox, mb) >= 0.50 for mb in kept_manual_boxes):
+                continue
+            unclaimed_logical.append((idx, lb))
+
+        # Optimal 1-to-1 greedy match ordered by highest IoU first
+        candidate_pairs: List[Tuple[float, int, int]] = []
+        for u_pos, (_idx, lb) in enumerate(unclaimed_logical):
+            for o_pos, old_b in enumerate(auto_existing):
+                old_bbox = tuple(float(v) for v in old_b.geometry["bbox"])
+                iou = compute_iou(lb.bbox, old_bbox)
+                if iou >= 0.50:
+                    candidate_pairs.append((iou, u_pos, o_pos))
+        candidate_pairs.sort(key=lambda item: (-item[0], item[1], item[2]))
+
+        matched_old_by_u: Dict[int, Bubble] = {}
+        used_u: set[int] = set()
+        used_o: set[int] = set()
+        for _iou, u_pos, o_pos in candidate_pairs:
+            if u_pos in used_u or o_pos in used_o:
+                continue
+            used_u.add(u_pos)
+            used_o.add(o_pos)
+            matched_old_by_u[u_pos] = auto_existing[o_pos]
+
+        now = utc_now()
+        # Only delete unmatched auto bubbles that have NO manual edits, order locks, or ignore flags
+        for o_pos, old_b in enumerate(auto_existing):
+            if o_pos in used_o:
+                continue
+            cur_ocr = next((o for o in reversed(old_b.ocr_results or []) if o.is_current), None)
+            has_manual_ocr = bool(cur_ocr and cur_ocr.is_manual_edit and cur_ocr.status == "valid")
+            is_ign = bool(getattr(old_b, "is_ignored", False))
+            if has_manual_ocr or old_b.order_locked or is_ign:
+                continue
+            db.delete(old_b)
+        db.flush()
+
+        created_count = 0
+        for u_pos, (idx, lb) in enumerate(unclaimed_logical):
+            geom = {
+                "bbox": [round(v, 2) for v in lb.bbox],
+                "bubble_bbox": [round(v, 2) for v in lb.bubble_bbox] if lb.bubble_bbox else None,
+                "text_regions": [[round(v, 2) for v in r] for r in lb.text_regions],
+                "orientation_hint": lb.orientation_hint,
+                "source_class": lb.source_class,
+            }
+            matched_old = matched_old_by_u.get(u_pos)
+            if matched_old is not None:
+                cur_ocr = next((o for o in reversed(matched_old.ocr_results or []) if o.is_current), None)
+                has_manual_ocr = bool(cur_ocr and cur_ocr.is_manual_edit and cur_ocr.status == "valid")
+                old_geom = matched_old.geometry or {}
+                geom_changed = (
+                    old_geom.get("bbox") != geom["bbox"]
+                    or old_geom.get("text_regions") != geom["text_regions"]
+                )
+                if cur_ocr and not has_manual_ocr and cur_ocr.status == "valid" and geom_changed:
+                    cur_ocr.status = "invalidated"
+
+                matched_old.bubble_type = lb.bubble_type
+                merged_geom = dict(old_geom)
+                merged_geom.update(geom)
+                matched_old.geometry = merged_geom
+                matched_old.confidence = lb.confidence
+                if not matched_old.order_locked:
+                    matched_old.reading_order = idx
+                if has_manual_ocr:
+                    matched_old.status = "reviewed"
+                    sync_bubble_review_state(matched_old, settings, ocr_result=cur_ocr)
+                elif ctx.force or geom_changed or cur_ocr is None or cur_ocr.status != "valid":
+                    sync_bubble_review_state(matched_old, settings, use_ocr=False, force_unreviewed=True)
+                else:
+                    sync_bubble_review_state(matched_old, settings, ocr_result=cur_ocr)
+                matched_old.updated_at = now
+                created_count += 1
+            else:
+                new_bubble = Bubble(
+                    page_id=ctx.page_id,
+                    bubble_type=lb.bubble_type,
+                    geometry=geom,
+                    reading_order=idx,
+                    confidence=lb.confidence,
+                    status=lb.status,
+                    is_manual=False,
+                    order_locked=False,
+                    is_ignored=False,
+                )
+                sync_bubble_review_state(new_bubble, settings, use_ocr=False)
+                db.add(new_bubble)
+                created_count += 1
+
+    invalidate_downstream_runs(db, ctx.page_id, ["inpainting", "translation", "typesetting"])
 
     output_ref = json.dumps(
         {

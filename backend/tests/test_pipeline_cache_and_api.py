@@ -178,7 +178,9 @@ def test_providers_endpoint_and_missing_model_error(client: TestClient, tmp_path
     assert names["manga_ocr_onnx"]["model_downloaded"] is False
     assert names["rapidocr_zh"]["status"] == "NOT_IMPLEMENTED"
     assert names["rapidocr_ko"]["status"] == "NOT_IMPLEMENTED"
-    assert names["rapidocr_en"]["status"] == "NOT_IMPLEMENTED"
+    assert names["rapidocr_en"]["status"] == "IMPLEMENTED"
+    assert names["rapidocr_en"]["model_downloaded"] is False
+    assert set(data["implemented_ocr_languages"]) >= {"ja", "en"}
 
     # Attempting to enqueue detect without weights returns clear 409 with download instruction
     _, _, pages = _setup_project_chapter_pages(client, count=1)
@@ -224,6 +226,11 @@ def test_pipeline_cache_invalidation_manual_edits_and_api(
     unknown_items = [b for b in bubbles_data["bubbles"] if b["bubble_type"] == "unknown"]
     assert len(unknown_items) == 1
     assert unknown_items[0]["status"] == "needs_review"
+    assert unknown_items[0]["needs_review"] is True
+    assert "text_free" in unknown_items[0]["review_reasons"]
+
+    speech_items = [b for b in bubbles_data["bubbles"] if b["bubble_type"] == "speech"]
+    assert all(b["needs_review"] is False and b["review_reasons"] == [] for b in speech_items)
 
     # 2. Second run with unchanged inputs hits cache (ZERO model calls!)
     ctx2 = run_page_detect_pipeline(db_session, page_id, registry=reg, file_store=temp_storage)

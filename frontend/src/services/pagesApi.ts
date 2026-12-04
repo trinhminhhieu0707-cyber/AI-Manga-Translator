@@ -1,5 +1,10 @@
 import { request, API_BASE_URL } from './apiClient';
 import {
+  InpaintChapterJobRequest,
+  InpaintJobRequest,
+  InpaintRestoreRequest,
+  Job,
+  PageInpaintInfo,
   PageItem,
   PageDetail,
   PageReorderItem,
@@ -32,12 +37,68 @@ export const pagesApi = {
     });
   },
 
+  inpaintPage: async (
+    pageId: string,
+    data: InpaintJobRequest = {}
+  ): Promise<Job> => {
+    return request<Job>(`/pages/${pageId}/inpaint`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  inpaintChapter: async (
+    chapterId: string,
+    data: InpaintChapterJobRequest = {}
+  ): Promise<Job> => {
+    return request<Job>(`/chapters/${chapterId}/inpaint`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  getInpaintInfo: async (pageId: string): Promise<PageInpaintInfo> => {
+    return request<PageInpaintInfo>(`/pages/${pageId}/inpaint/info`);
+  },
+
+  restoreInpaint: async (
+    pageId: string,
+    data: InpaintRestoreRequest = {}
+  ): Promise<PageInpaintInfo> => {
+    return request<PageInpaintInfo>(`/pages/${pageId}/inpaint/restore`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  restoreBubbleInpaint: async (
+    pageId: string,
+    bubbleId: string
+  ): Promise<PageInpaintInfo> => {
+    return request<PageInpaintInfo>(
+      `/pages/${pageId}/bubbles/${bubbleId}/inpaint/restore`,
+      {
+        method: 'POST',
+      }
+    );
+  },
+
   getImageUrl: (pageId: string): string => {
     return `${API_BASE_URL}/pages/${pageId}/image`;
   },
 
   getThumbnailUrl: (pageId: string): string => {
     return `${API_BASE_URL}/pages/${pageId}/thumbnail`;
+  },
+
+  getInpaintedUrl: (pageId: string, version?: number | null): string => {
+    const q = version !== null && version !== undefined ? `?v=${version}` : '';
+    return `${API_BASE_URL}/pages/${pageId}/inpainted${q}`;
+  },
+
+  getMaskUrl: (pageId: string, version?: number | null): string => {
+    const q = version !== null && version !== undefined ? `?v=${version}` : '';
+    return `${API_BASE_URL}/pages/${pageId}/mask${q}`;
   },
 };
 

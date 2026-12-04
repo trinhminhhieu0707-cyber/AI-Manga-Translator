@@ -55,6 +55,67 @@ def test_update_project(client: TestClient):
     assert patch_res.json()["reading_direction"] == "ltr"
 
 
+def test_update_project_language_and_invalidate_runs(client: TestClient, db_session, temp_storage):
+    from app.models.chapter import Chapter
+    from app.models.page import Page
+    from app.models.processing_run import ProcessingRun
+
+    res = client.post(
+        "/api/v1/projects",
+        json={"title": "Bleach", "source_language": "en", "target_language": "vi"},
+    )
+    assert res.status_code == 201
+    project_id = res.json()["id"]
+
+    chap = Chapter(project_id=project_id, title="Ch 1", chapter_number=1)
+    db_session.add(chap)
+    db_session.flush()
+    page = Page(
+        chapter_id=chap.id,
+        page_number=1,
+        original_path="projects/x/p1.jpg",
+        original_filename="p1.jpg",
+        width=800,
+        height=1200,
+        file_size=1024,
+        checksum="abc",
+        status="detected",
+    )
+    db_session.add(page)
+    db_session.flush()
+    ocr_run = ProcessingRun(
+        page_id=page.id,
+        stage_name="ocr",
+        status="completed",
+        input_hash="h1",
+        provider="manga_ocr_onnx",
+        provider_version="1.0",
+    )
+    tr_run = ProcessingRun(
+        page_id=page.id,
+        stage_name="translation",
+        status="cached",
+        input_hash="h2",
+        provider="stub",
+        provider_version="1.0",
+    )
+    db_session.add_all([ocr_run, tr_run])
+    db_session.commit()
+
+    # Change source_language from 'en' -> 'ja' -> invalidates ocr & translation runs
+    upd = client.patch(
+        f"/api/v1/projects/{project_id}",
+        json={"source_language": "ja", "target_language": "en"},
+    )
+    assert upd.status_code == 200
+    assert upd.json()["source_language"] == "ja"
+    assert upd.json()["target_language"] == "en"
+
+    db_session.expire_all()
+    assert db_session.get(ProcessingRun, ocr_run.id).status == "invalidated"
+    assert db_session.get(ProcessingRun, tr_run.id).status == "invalidated"
+
+
 def test_delete_project_removes_disk_directory(client: TestClient, temp_storage: FileStore):
     res = client.post("/api/v1/projects", json={"title": "To Be Deleted"})
     project_id = res.json()["id"]

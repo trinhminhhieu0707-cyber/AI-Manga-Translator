@@ -45,6 +45,120 @@ def _intersection_area(a: BBox, b: BBox) -> float:
     return max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
 
 
+def _iou(a: BBox, b: BBox) -> float:
+    inter = _intersection_area(a, b)
+    if inter <= 0.0:
+        return 0.0
+    union = _area(a) + _area(b) - inter
+    return inter / union if union > 0.0 else 0.0
+
+
+def _containment_min(a: BBox, b: BBox) -> float:
+    inter = _intersection_area(a, b)
+    if inter <= 0.0:
+        return 0.0
+    denom = min(_area(a), _area(b))
+    return inter / denom if denom > 0.0 else 0.0
+
+
+_CROSS_DEDUP_CLASSES = frozenset({"bubble_only", "text_bubble_orphan", "text_free"})
+_CROSS_DEDUP_PRIORITY = {
+    "bubble+text_bubble": 4,
+    "bubble_only": 3,
+    "text_bubble_orphan": 2,
+    "text_free": 1,
+}
+
+
+def _is_overlapping_duplicate(
+    cand: LogicalBubble,
+    existing: LogicalBubble,
+    *,
+    iou_threshold: float,
+    containment_threshold: float,
+) -> bool:
+    if (
+        _iou(cand.bbox, existing.bbox) >= iou_threshold
+        or _containment_min(cand.bbox, existing.bbox) >= containment_threshold
+    ):
+        return True
+    # When an uncertain text-level detection (text_free / text_bubble_orphan) duplicates
+    # one of the text_regions inside a bubble+text_bubble (e.g. identical inner box),
+    # suppress the duplicate even if the outer bubble bbox is much larger (low outer IoU).
+    if existing.source_class == "bubble+text_bubble" and cand.source_class in (
+        "text_free",
+        "text_bubble_orphan",
+    ):
+        for tr in existing.text_regions:
+            if (
+                _iou(cand.bbox, tr) >= iou_threshold
+                or _containment_min(cand.bbox, tr) >= containment_threshold
+            ):
+                return True
+    return False
+
+
+def deduplicate_overlapping_bubbles(
+    items: Sequence[LogicalBubble],
+    *,
+    iou_threshold: float = 0.50,
+    containment_threshold: float = 0.75,
+) -> List[LogicalBubble]:
+    """
+    Deduplicate strongly overlapping detections across classes
+    ('bubble+text_bubble' > 'bubble_only' > 'text_bubble_orphan' > 'text_free').
+
+    Keeps higher-reliability source_class first, then higher detector confidence.
+    Clean 'bubble+text_bubble' entries are never suppressed against each other,
+    while lower-priority overlapping classes (e.g. a 'text_free' duplicating a
+    text region inside a 'bubble+text_bubble') are suppressed.
+    """
+    primary_bubbles: List[Tuple[int, LogicalBubble]] = []
+    passthrough: List[Tuple[int, LogicalBubble]] = []
+    candidates: List[Tuple[int, LogicalBubble]] = []
+    for idx, item in enumerate(items):
+        if item.source_class == "bubble+text_bubble":
+            primary_bubbles.append((idx, item))
+        elif item.source_class in _CROSS_DEDUP_CLASSES:
+            candidates.append((idx, item))
+        else:
+            passthrough.append((idx, item))
+
+    if not candidates:
+        return list(items)
+    if len(candidates) <= 1 and not primary_bubbles:
+        return list(items)
+
+    ranked = sorted(
+        candidates,
+        key=lambda pair: (
+            _CROSS_DEDUP_PRIORITY.get(pair[1].source_class, 0),
+            pair[1].confidence,
+            -pair[0],
+        ),
+        reverse=True,
+    )
+
+    kept: List[Tuple[int, LogicalBubble]] = []
+    suppressors = [b for _, b in primary_bubbles]
+    for orig_idx, cand in ranked:
+        suppressed = any(
+            _is_overlapping_duplicate(
+                cand,
+                existing,
+                iou_threshold=iou_threshold,
+                containment_threshold=containment_threshold,
+            )
+            for existing in suppressors
+        )
+        if not suppressed:
+            kept.append((orig_idx, cand))
+            suppressors.append(cand)
+
+    merged = sorted(primary_bubbles + passthrough + kept, key=lambda pair: pair[0])
+    return [item for _, item in merged]
+
+
 def _union_boxes(boxes: Sequence[BBox]) -> BBox:
     return (
         min(b[0] for b in boxes),
@@ -296,5 +410,5 @@ def group_detector_regions(
             )
         )
 
-    return logical
+    return deduplicate_overlapping_bubbles(logical)
 

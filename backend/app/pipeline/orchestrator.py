@@ -19,6 +19,7 @@ from app.models.page import Page
 from app.pipeline.pipeline_context import PipelineContext
 from app.pipeline.stages.base import record_stage_run
 from app.pipeline.stages.detection import run_detection_stage
+from app.pipeline.stages.inpainting import run_inpainting_stage
 from app.pipeline.stages.ocr import run_ocr_stage
 from app.pipeline.stages.preprocessing import run_preprocessing_stage
 from app.pipeline.stages.reading_order import run_reading_order_stage
@@ -163,4 +164,75 @@ def run_page_detect_pipeline(
         ctx.close()
         if was_tiled:
             gc.collect()
+
+
+def run_page_inpaint_pipeline(
+    db: Session,
+    page_id: str,
+    job_id: Optional[str] = None,
+    bubble_ids: Optional[list[str]] = None,
+    include_types: tuple[str, ...] = ("speech", "narration"),
+    dilate_px: Optional[int] = None,
+    method: str = "auto",
+    inpaint_provider_name: Optional[str] = None,
+    force: bool = False,
+    allow_high_risk: bool = False,
+    settings: Optional[Settings] = None,
+    registry: Optional[ProviderRegistry] = None,
+    file_store: Optional[FileStore] = None,
+    check_cancelled: Optional[Callable[[], bool]] = None,
+    progress_callback: Optional[Callable[[str, int], None]] = None,
+) -> dict:
+    settings = settings or get_settings()
+    registry = registry or get_provider_registry(settings)
+    file_store = file_store or FileStore(settings.STORAGE_ROOT)
+
+    page = db.get(Page, page_id)
+    if not page:
+        raise NotFoundError("Page", page_id)
+
+    target_prov_name = (
+        "lama_onnx" if (method or "").lower() == "lama" else (inpaint_provider_name or settings.INPAINT_PROVIDER)
+    )
+    provider = registry.get_inpainting(target_prov_name)
+
+    try:
+        return run_inpainting_stage(
+            db,
+            page=page,
+            job_id=job_id,
+            settings=settings,
+            provider=provider,
+            file_store=file_store,
+            bubble_ids=bubble_ids,
+            include_types=include_types,
+            dilate_px=dilate_px,
+            method=method,
+            force=force,
+            allow_high_risk=allow_high_risk,
+            check_cancelled=check_cancelled,
+            progress_callback=progress_callback,
+        )
+    except JobCancelledException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        try:
+            record_stage_run(
+                db=db,
+                job_id=job_id,
+                page_id=page_id,
+                stage_name="inpainting",
+                status="failed",
+                input_hash=page.checksum,
+                provider=provider.name,
+                provider_version=provider.version,
+                error_message=str(exc),
+                completed_at=utc_now(),
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+        raise
 

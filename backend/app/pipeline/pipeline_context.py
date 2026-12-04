@@ -11,6 +11,7 @@ from PIL import Image
 
 from app.engines.tiling import TileWindow
 from app.engines.bubble_grouping import LogicalBubble
+from app.engines.panel_split import PanelRegion
 
 
 def sha256_json(payload: Any) -> str:
@@ -39,6 +40,10 @@ class PipelineContext:
     image: Optional[Image.Image] = None
     tiles: List[TileWindow] = field(default_factory=list)
     logical_bubbles: List[LogicalBubble] = field(default_factory=list)
+    panels: List[PanelRegion] = field(default_factory=list)
+    panel_split_fallback: bool = False
+    panel_split_reason: Optional[str] = None
+    panel_split_confidence: str = "fallback"  # 'strict' | 'relaxed' | 'fallback'
     stage_hashes: Dict[str, str] = field(default_factory=dict)
     stage_statuses: Dict[str, str] = field(default_factory=dict)
     detected_source_language: Optional[str] = None

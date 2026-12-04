@@ -28,6 +28,7 @@ from app.storage.paths import (
     sanitize_filename,
 )
 from app.storage.file_store import FileStore
+from app.services.page_service import _to_page_response
 from app.imaging.validate import validate_image_file
 from app.imaging.thumbnail import generate_thumbnail
 from app.core.logging import get_logger
@@ -198,23 +199,7 @@ async def process_chapter_upload(
             )
             db.add(asset)
 
-            accepted_pages.append(
-                PageResponse(
-                    id=page.id,
-                    chapter_id=page.chapter_id,
-                    page_number=page.page_number,
-                    original_filename=page.original_filename,
-                    width=page.width,
-                    height=page.height,
-                    file_size=page.file_size,
-                    checksum=page.checksum,
-                    detected_source_language=page.detected_source_language,
-                    status=page.status,
-                    created_at=page.created_at,
-                    thumbnail_url=f"/api/v1/pages/{page.id}/thumbnail",
-                    image_url=f"/api/v1/pages/{page.id}/image",
-                )
-            )
+            accepted_pages.append(_to_page_response(page))
 
             next_page_number += 1
 

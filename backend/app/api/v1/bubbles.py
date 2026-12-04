@@ -7,15 +7,20 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.core.database import get_db
 from app.schemas.bubble import (
+    BubbleBatchIgnoreRequest,
+    BubbleBatchReviewRequest,
+    BubbleBatchTypeRequest,
     BubbleCreateRequest,
     BubbleOCRUpdateRequest,
     BubbleReorderRequest,
     BubbleResponse,
+    BubbleSuggestionActionRequest,
     BubbleUpdateRequest,
     OCRResultResponse,
     PageBubblesResponse,
 )
-from app.services import bubble_service
+from app.schemas.job import JobResponse
+from app.services import bubble_service, job_service
 from app.storage.file_store import FileStore
 
 router = APIRouter(tags=["bubbles"])
@@ -42,6 +47,7 @@ def create_page_bubble(
 
 
 @router.put("/bubbles/{id}", response_model=BubbleResponse)
+@router.patch("/bubbles/{id}", response_model=BubbleResponse)
 def update_bubble(
     id: str,
     payload: BubbleUpdateRequest,
@@ -90,4 +96,66 @@ def reorder_page_bubbles(
     db: Session = Depends(get_db),
 ):
     return bubble_service.reorder_page_bubbles(db, id, payload)
+
+
+@router.patch("/pages/{id}/bubbles/batch", response_model=PageBubblesResponse)
+def batch_ignore_page_bubbles(
+    id: str,
+    payload: BubbleBatchIgnoreRequest,
+    db: Session = Depends(get_db),
+):
+    return bubble_service.batch_ignore_page_bubbles(db, id, payload)
+
+
+@router.patch("/pages/{id}/bubbles/batch-type", response_model=PageBubblesResponse)
+def batch_update_page_bubble_types(
+    id: str,
+    payload: BubbleBatchTypeRequest,
+    db: Session = Depends(get_db),
+):
+    return bubble_service.batch_update_bubble_types(db, id, payload)
+
+
+@router.patch("/pages/{id}/bubbles/batch-review", response_model=PageBubblesResponse)
+def batch_review_page_bubbles(
+    id: str,
+    payload: BubbleBatchReviewRequest,
+    db: Session = Depends(get_db),
+):
+    return bubble_service.batch_review_bubbles(db, id, payload)
+
+
+@router.patch("/pages/{id}/bubbles/suggestions", response_model=PageBubblesResponse)
+def handle_page_bubble_suggestions(
+    id: str,
+    payload: BubbleSuggestionActionRequest,
+    db: Session = Depends(get_db),
+):
+    return bubble_service.handle_page_suggestions(db, id, payload)
+
+
+@router.post("/bubbles/{id}/detach-bubble", response_model=BubbleResponse)
+def detach_bubble_from_frame(
+    id: str,
+    db: Session = Depends(get_db),
+):
+    return bubble_service.detach_bubble_from_frame(db, id)
+
+
+@router.post("/bubbles/{id}/attach-bubble", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
+def attach_bubble_to_detected_frame(
+    id: str,
+    db: Session = Depends(get_db),
+):
+    job = job_service.create_attach_bubble_job(db, id)
+    return job_service._to_job_response(job, db=db)
+
+
+@router.post("/pages/{id}/bubbles/attach-bubbles", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
+def attach_page_bubbles_to_detected_frames(
+    id: str,
+    db: Session = Depends(get_db),
+):
+    job = job_service.create_page_attach_bubbles_job(db, id)
+    return job_service._to_job_response(job, db=db)
 

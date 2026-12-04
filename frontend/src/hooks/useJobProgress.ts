@@ -93,9 +93,12 @@ export function useJobProgress(jobId: string | null): UseJobProgressReturn {
         lastUpdatedAtRef.current = incoming.updated_at;
       }
 
-      setStatus(incoming.status);
-      setProgress(incoming.progress);
-      setCurrentStage(incoming.current_stage);
+      const safeStatus: JobStatus = incoming.status || 'pending';
+      const safeProgress = Number.isFinite(incoming.progress) ? incoming.progress : 0;
+
+      setStatus(safeStatus);
+      setProgress(safeProgress);
+      setCurrentStage(incoming.current_stage || null);
       setErrorMessage(incoming.error_message || null);
 
       setJob((prev) => ({
@@ -104,9 +107,9 @@ export function useJobProgress(jobId: string | null): UseJobProgressReturn {
         page_id: prev?.page_id || null,
         parent_job_id: prev?.parent_job_id || null,
         job_type: prev?.job_type || 'demo',
-        status: incoming.status,
-        current_stage: incoming.current_stage,
-        progress: incoming.progress,
+        status: safeStatus,
+        current_stage: incoming.current_stage || null,
+        progress: safeProgress,
         error_message: incoming.error_message || null,
         retry_count: prev?.retry_count || 0,
         created_at: prev?.created_at || new Date().toISOString(),
@@ -115,7 +118,7 @@ export function useJobProgress(jobId: string | null): UseJobProgressReturn {
       }));
 
       // If job is in terminal state, clear polling interval and close socket
-      if (['completed', 'failed', 'cancelled'].includes(incoming.status)) {
+      if (['completed', 'failed', 'cancelled'].includes(safeStatus)) {
         if (pollingIntervalRef.current) {
           clearInterval(pollingIntervalRef.current);
           pollingIntervalRef.current = null;
